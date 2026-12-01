@@ -1,0 +1,10 @@
+{{- $depName := printf "%s" (include "deploymentName" (dict "root" .Values "defaultname" "autopilot" )) }}
+{{- if and .Values.enabled .Values.customOpenAI.authProfiles }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $depName }}-outbound-auth
+  namespace: {{ .Release.Namespace }}
+data:
+  profiles.json: {{ include "autopilot.authProfilesJson" . | quote }}
+{{- end }}
