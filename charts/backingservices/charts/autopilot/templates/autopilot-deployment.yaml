@@ -45,12 +45,20 @@ spec:
           {{- if .Values.securityContext }}
           {{ toYaml .Values.securityContext | nindent 10 }}
           {{- end }}
-        {{- if (include "autopilot.hasCustomModels" .) }}
+        {{- if or (include "autopilot.hasCustomModels" .) .Values.customOpenAI.authProfiles }}
         volumeMounts:
+        {{- if (include "autopilot.hasCustomModels" .) }}
         - name: custom-models
           mountPath: /config/models.json
           subPath: models.json
           readOnly: true
+        {{- end }}
+        {{- if .Values.customOpenAI.authProfiles }}
+        - name: outbound-auth-config
+          mountPath: /config/outbound-auth/profiles.json
+          subPath: profiles.json
+          readOnly: true
+        {{- end }}
         {{- end }}
         env:
         # Core service configuration
@@ -179,11 +187,74 @@ spec:
         - name: {{ printf "CUSTOM_OPENAI_%s_BASE_URL" (include "autopilot.creatorEnvSuffix" .creator) }}
           value: {{ .baseUrl | quote }}
         - name: {{ printf "CUSTOM_OPENAI_%s_API_KEY" (include "autopilot.creatorEnvSuffix" .creator) }}
+          {{- if or .apiKey $.Values.customOpenAI.existingSecret }}
           valueFrom:
             secretKeyRef:
               name: {{ include "autopilot.customOpenAISecretName" $ }}
               key: {{ printf "CUSTOM_OPENAI_%s_API_KEY" (include "autopilot.creatorEnvSuffix" .creator) }}
               optional: true
+          {{- else }}
+          value: ""
+          {{- end }}
+        {{- if .authProfile }}
+        - name: {{ printf "CUSTOM_OPENAI_%s_AUTH_PROFILE" (include "autopilot.creatorEnvSuffix" .creator) }}
+          value: {{ .authProfile | quote }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.customOpenAI.authProfiles }}
+        - name: CUSTOM_OPENAI_AUTH_PROFILES_FILE
+          value: /config/outbound-auth/profiles.json
+        {{- end }}
+        {{- end }}
+        {{- range $name, $profile := .Values.customOpenAI.authProfiles }}
+        {{- $suffix := include "autopilot.authProfileEnvSuffix" $name }}
+{{- if or (hasKey $profile "clientSecretKey") $profile.clientSecret (has $profile.clientAuth (list "client_secret_basic" "client_secret_post")) }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_CLIENT_SECRET" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "clientSecret") }}
+              optional: false
+        {{- end }}
+{{- if or (hasKey $profile "privateKeyKey") $profile.privateKey (eq $profile.clientAuth "private_key_jwt") }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_PRIVATE_KEY" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "privateKey") }}
+              optional: false
+        {{- end }}
+        {{- if or (hasKey $profile "usernameKey") $profile.username }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_USERNAME" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "username") }}
+              optional: false
+        {{- end }}
+        {{- if or (hasKey $profile "passwordKey") $profile.password }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_PASSWORD" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "password") }}
+              optional: false
+        {{- end }}
+        {{- if or (hasKey $profile "tokenKey") $profile.token (eq $profile.type "static_bearer") }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_TOKEN" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "token") }}
+              optional: false
+        {{- end }}
+        {{- if or (hasKey $profile "apiKeyKey") $profile.apiKey (has $profile.type (list "api_key" "static_api_key")) }}
+        - name: {{ printf "CUSTOM_OPENAI_AUTH_%s_API_KEY" $suffix }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "autopilot.authSecretName" $ }}
+              key: {{ include "autopilot.authSecretKey" (dict "profileName" $name "profile" $profile "field" "apiKey") }}
+              optional: false
         {{- end }}
         {{- end }}
         livenessProbe:
@@ -206,10 +277,17 @@ spec:
             port: {{ .Values.service.targetPort }}
 {{- include "podAffinity" .Values | indent 6 }}
 {{- include "tolerations" .Values | indent 6 }}
-      {{- if (include "autopilot.hasCustomModels" .) }}
+      {{- if or (include "autopilot.hasCustomModels" .) .Values.customOpenAI.authProfiles }}
       volumes:
+      {{- if (include "autopilot.hasCustomModels" .) }}
       - name: custom-models
         configMap:
           name: {{ include "autopilot.modelsConfigMapName" . }}
+      {{- end }}
+      {{- if .Values.customOpenAI.authProfiles }}
+      - name: outbound-auth-config
+        configMap:
+          name: {{ $depName }}-outbound-auth
+      {{- end }}
       {{- end }}
 {{ end }}

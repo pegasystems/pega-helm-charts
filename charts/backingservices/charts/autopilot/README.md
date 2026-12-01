@@ -460,17 +460,41 @@ The `default_models` section contains two keys — `fast` and `smart` — each h
 
 ```json
 {
-  "models": [ ... ],
+  "models": [
+    {
+      "provider": "azure",
+      "creator": "openai",
+      "model_name": "GPT-4.1",
+      "name": "gpt-4.1-2025-04-14",
+      "model_id": "gpt-4.1-2025-04-14",
+      "version": "2025-04-14",
+      "type": "chat_completion",
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {"streaming": true}
+    }
+  ],
   "default_models": {
     "fast": {
       "provider": "azure",
-      "model_id": "gpt-5-chat-2025-08-07",
-      ...
+      "creator": "openai",
+      "model_name": "GPT-4.1",
+      "name": "gpt-4.1-2025-04-14",
+      "model_id": "gpt-4.1-2025-04-14",
+      "version": "2025-04-14",
+      "type": "chat_completion",
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {"streaming": true}
     },
     "smart": {
       "provider": "azure",
-      "model_id": "gpt-5-mini-2025-08-07",
-      ...
+      "creator": "openai",
+      "model_name": "GPT-4.1",
+      "name": "gpt-4.1-2025-04-14",
+      "model_id": "gpt-4.1-2025-04-14",
+      "version": "2025-04-14",
+      "type": "chat_completion",
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {"streaming": true}
     }
   }
 }
@@ -695,125 +719,668 @@ Because SRS takes precedence, the token sent to Autopilot is minted using the SR
 
 The Autopilot Service supports OpenAI-compatible providers (such as OpenRouter, private LLM servers, or other hosted endpoints) through the `customOpenAI` section. Each provider is identified by a `creator` value that maps to environment variables and to the `creator` field in the model JSON.
 
-### Configuration settings
+### Choose the authentication method
 
-| Configuration | Usage |
-|---|---|
-| `customOpenAI.providers` | List of custom OpenAI-compatible provider configurations. Each entry produces a set of environment variables in the pod. |
-| `customOpenAI.providers[].creator` | Provider identifier (for example, `openrouter`, `my-llm-server`). Must match the `creator` field in model entries. |
-| `customOpenAI.providers[].baseUrl` | Base URL for the provider API (for example, `https://openrouter.ai/api/v1`). |
-| `customOpenAI.providers[].apiKey` | Provider API key. The chart stores inline values in a Secret. |
-| `customOpenAI.existingSecret` | Name of an existing Secret that contains provider API keys. When set, `apiKey` fields are not required. |
+There are three supported configuration patterns. Choose one based on how the
+upstream endpoint authenticates Autopilot:
 
-For each entry in `customOpenAI.providers`, the chart injects these environment variables into the pod:
+- **Provider API key** — Autopilot sends a static API key directly to the
+  OpenAI-compatible endpoint. This is the existing `customOpenAI.providers`
+  configuration and remains suitable for providers that issue API keys.
+- **OAuth 2.0 client credentials** — Autopilot authenticates to the
+  authorization server using `private_key_jwt`, `client_secret_basic`, or
+  `client_secret_post`, obtains an access token, and sends it to the API as a
+  bearer token.
+- **OAuth 2.0 password grant** — when an authorization server requires a
+  service-user credential flow, Autopilot can submit the configured client ID,
+  client secret, username, and password to obtain an access token. Use this only
+  when the authorization server explicitly supports and approves this grant.
 
-- `CUSTOM_OPENAI_PROVIDERS` as a comma-separated list of all `creator` values
-- `CUSTOM_OPENAI_<CREATOR>_BASE_URL` for the provider base URL
-- `CUSTOM_OPENAI_<CREATOR>_API_KEY` for the provider API key
+For OAuth client authentication, the chart and Autopilot support:
 
-`<CREATOR>` is the `creator` value uppercased with hyphens and dots replaced by underscores. For example, `creator: openrouter` produces `CUSTOM_OPENAI_OPENROUTER_BASE_URL` and `CUSTOM_OPENAI_OPENROUTER_API_KEY`.
+- `private_key_jwt` — signs a short-lived JWT client assertion with an RSA
+  private key registered with the authorization server.
+- `client_secret_basic` — sends the client ID and secret using HTTP Basic
+  authentication to the token endpoint. Prefer this over sending the secret in
+  the request body when the authorization server supports both.
+- `client_secret_post` — sends the client ID and secret as token-request form
+  fields. Use it when required by the authorization server.
+- `none` — no client authentication; only use when the authorization server
+  explicitly permits a public client for the selected grant.
 
-### Option 1: Inline API key
+These settings control **how Autopilot authenticates to the token endpoint**.
+They do not determine the access-token format. The authorization server returns
+an `access_token` (not necessarily a JWT and not an ID token). If the target API
+validates tokens locally with JWKS, configure the authorization
+server to issue a JWT access token with the expected issuer, audience, and
+scopes. Opaque access tokens generally require token introspection at the API
+instead.
 
-```yaml
-autopilot:
-  customOpenAI:
-    providers:
-      - creator: openrouter
-        baseUrl: "https://openrouter.ai/api/v1"
-        apiKey: "YOUR_OPENROUTER_API_KEY"
-```
+### Shared OAuth behavior
 
-Multiple providers can be configured at once:
+When Autopilot calls an OpenAI-compatible endpoint protected by OAuth, configure
+the endpoint as a custom provider and attach an OAuth profile. The profile is
+used for calls from Autopilot to that provider; it is separate from optional
+authentication on requests coming into Autopilot.
 
-```yaml
-autopilot:
-  customOpenAI:
-    providers:
-      - creator: openrouter
-        baseUrl: "https://openrouter.ai/api/v1"
-        apiKey: "YOUR_OPENROUTER_API_KEY"
-      - creator: my-llm-server
-        baseUrl: "https://my-llm.internal/v1"
-        apiKey: "YOUR_INTERNAL_API_KEY"
-```
+The request flow is:
 
-### Option 2: Existing Kubernetes Secret
+1. A Pega request selects a model whose `creator` matches a configured custom
+   provider.
+2. Before the provider call, Autopilot obtains an access token from the
+   configured OAuth token endpoint if no valid cached token is available.
+3. Autopilot sends the OpenAI-compatible request with
+   `Authorization: Bearer <access_token>`.
+4. The gateway validates the token and forwards/transforms the request as
+   configured by that gateway.
+5. Autopilot reuses the cached token while valid and requests another token
+   before its expiry, using the configured refresh buffer. Autopilot does not
+   rely on an OAuth refresh token for these profiles; it obtains a new access
+   token using the configured grant and credentials.
 
-Create a Secret manually and reference it via `existingSecret`. When set, inline `apiKey` values are not required.
+Choose the client-authentication method and grant type supported by your
+authorization server. For `client_secret_basic`, `client_secret_post`, and
+`private_key_jwt`, the token response has the same OAuth shape; the selected
+client-authentication method does not determine whether the access token itself
+is a JWT. If the API validates tokens locally with JWKS, the authorization
+server must issue a JWT access token with the expected issuer, audience, and
+scopes. Opaque access tokens generally require token introspection at the API.
 
-```yaml
-autopilot:
-  customOpenAI:
-    existingSecret: "custom-openai-credentials"
-    providers:
-      - creator: openrouter
-        baseUrl: "https://openrouter.ai/api/v1"
-        # apiKey omitted — read from existingSecret
-```
+OAuth profiles can request an audience and scopes when the authorization server
+supports those parameters. Client IDs, token URLs, audiences, scopes, provider
+base URLs, and refresh buffers are configuration values. Store client secrets,
+service-user passwords, private keys, and static tokens in Kubernetes Secrets or
+an approved external secret manager; do not put secret values in committed Helm
+values files.
 
-The Secret must use keys in the format `CUSTOM_OPENAI_<CREATOR>_API_KEY`. For `creator: openrouter`, the required key is `CUSTOM_OPENAI_OPENROUTER_API_KEY`.
+For all three options, the provider `creator` must match the `creator` in the
+model entry. The provider's `baseUrl` is combined with the model's `model_path`
+to form the API request URL. `authProfile` selects the OAuth configuration for
+that provider; `model_id` selects the model and `name` is sent in the request
+body as the provider's model identifier. See [Add the custom model to
+`files/default-models.json`](#add-the-custom-model-to-filesdefault-modelsjson)
+for the model-list format.
 
-Create the Secret:
+Do not configure the same provider with both an `apiKey` and an `authProfile`.
+If the API's operator requires a credential for a separate downstream service,
+that credential is managed by the operator of that API. It is separate from
+Autopilot's credential for the OAuth token endpoint.
+
+### Option 1: Provider API key (existing configuration)
+
+Use this when the upstream endpoint accepts a static API key directly.
+
+- `creator` is the provider alias. It must match `creator` in the model JSON.
+- `baseUrl` is the OpenAI-compatible API base URL.
+- `apiKey` can be supplied inline for short-lived tests. For production, prefer
+  an existing Kubernetes Secret or an approved external secret-management flow.
+- The existing Secret key is named
+  `CUSTOM_OPENAI_<CREATOR>_API_KEY`; creator names are uppercased and hyphens or
+  dots become underscores.
+- Do not set `authProfile` on the same provider when using this API-key option.
+
+Recommended existing-Secret configuration:
 
 ```bash
 kubectl create secret generic custom-openai-credentials \
   --namespace <NAMESPACE> \
-  --from-literal=CUSTOM_OPENAI_OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"
+  --from-literal=CUSTOM_OPENAI_OPENROUTER_API_KEY='<provider-api-key>'
 ```
 
-### Adding custom OpenAI models to the model list
+```yaml
+autopilot:
+  customOpenAI:
+    existingSecret: custom-openai-credentials
+    providers:
+      - creator: openrouter
+        baseUrl: "https://openrouter.ai/api/v1"
+```
 
-Models for custom OpenAI-compatible providers use `provider: "custom"` in the model JSON. The `creator` field must match the `creator` value configured in `customOpenAI.providers`. The `name` field is the model identifier sent to the provider API.
+The chart injects `CUSTOM_OPENAI_PROVIDERS`,
+`CUSTOM_OPENAI_<CREATOR>_BASE_URL`, and
+`CUSTOM_OPENAI_<CREATOR>_API_KEY` into the Autopilot container. The API key is
+sent directly to that endpoint using the provider's expected authentication
+header.
 
-> **Important:** `model_name` must not contain slashes. Use `name` for the actual API model identifier when it contains slashes (for example, `openrouter/free`).
+This is the existing API-key path. It does not call an OAuth token endpoint and
+does not use `customOpenAI.authProfiles`.
 
-Example model entry:
+### Option 2: OAuth 2.0 client credentials
+
+Use this when Autopilot must obtain an OAuth access token before calling an
+OAuth-protected API. For client authentication, use `private_key_jwt`,
+`client_secret_basic`, or `client_secret_post` according to the authorization
+server's requirements. The API-key option remains available for endpoints that
+accept a static key.
+
+#### Prerequisites
+
+- The authorization server supports the OAuth 2.0 client-credentials grant and
+  one of the supported client-authentication methods.
+- This example uses `private_key_jwt`; `client_secret_basic` and
+  `client_secret_post` examples are included below.
+- Register the client's public RSA key with the authorization server.
+- Obtain the client ID, token endpoint URL, and scopes authorized for the API.
+- Confirm the API endpoint accepts the resulting bearer access token.
+- Store the matching private RSA PEM key in a Kubernetes Secret. Never place
+  private keys, client secrets, or API tokens in chart values committed to
+  source control.
+
+#### Client-credentials token flow
+
+```mermaid
+flowchart LR
+    R[Chat request: model_id<br/>custom/oauth-api/Chat-Free/1]
+    M[Model catalog entry<br/>provider=custom<br/>creator=oauth-api<br/>name=provider-model-id]
+    P[customOpenAI.providers entry<br/>creator=oauth-api<br/>baseUrl=https://api.example.com/v1<br/>authProfile=llm-client]
+    A[customOpenAI.authProfiles.llm-client<br/>tokenUrl + clientId + privateKeyKey]
+    I[OAuth 2.0 authorization server<br/>validates signed client assertion<br/>issues access token]
+    E[Protected API<br/>baseUrl/chat/completions<br/>Authorization: Bearer access-token<br/>body model=provider-model-id]
+
+    R -->|model_id lookup| M
+    M -->|creator selects provider| P
+    P -->|authProfile selects| A
+    A -->|private_key_jwt token request| I
+    I -->|JWT access token| P
+    P -->|baseUrl + model_path| E
+    M -->|name becomes request model| E
+```
+
+#### Store the private key in a Secret
+
+Autopilot expects the Secret value referenced by `privateKeyKey` to be a
+base64-encoded PEM string. Encode the raw PEM file exactly once before creating
+the Secret. Kubernetes applies its own storage encoding; do not pre-encode the
+value a second time.
+
+```bash
+umask 077
+base64 -w0 /secure/path/outbound-client-private.pem > /tmp/outbound-client-private-key-b64
+kubectl create secret generic autopilot-outbound-auth \
+  --namespace <NAMESPACE> \
+  --from-file=OUTBOUND_CLIENT_PRIVATE_KEY_B64=/tmp/outbound-client-private-key-b64
+rm -f /tmp/outbound-client-private-key-b64
+```
+
+The file passed to `--from-file` contains base64-encoded PEM text. Kubernetes
+encodes that file for Secret storage; the environment variable mounted into
+Autopilot contains the encoded PEM text that the application decodes once.
+
+To update an existing Secret without replacing its other keys, use
+`kubectl create secret ... --dry-run=client -o yaml | kubectl apply -f -` and
+include all required entries, or patch the single data key using a secure file
+workflow. Restart the Autopilot deployment after changing a Secret-backed
+environment variable so the pods load the new value.
+
+#### Configure the provider and OAuth profile
+
+Merge these values with the release's normal values. Replace the example URLs,
+client ID, scopes, Secret name, creator alias, and upstream model with values
+from your environment.
+
+```yaml
+autopilot:
+  customOpenAI:
+    authExistingSecret: autopilot-outbound-auth
+    authProfiles:
+      llm-client:
+        type: oauth2
+        grantType: client_credentials
+        tokenUrl: "https://identity.example.com/oauth2/token"
+        clientId: "autopilot-client"
+        clientAuth: private_key_jwt
+        privateKeyKey: OUTBOUND_CLIENT_PRIVATE_KEY_B64
+        privateKeyAlgorithm: RS256
+        scopes:
+          - "api://resource-api/invoke"
+        refreshBufferSeconds: 60
+    providers:
+      - creator: oauth-api
+        baseUrl: "https://api.example.com/v1"
+        authProfile: llm-client
+```
+
+The chart renders the non-secret auth profile into a ConfigMap and reads the
+private key from the existing Secret. The profile name is normalized for its
+environment variable suffix by uppercasing it and replacing hyphens, dots, and
+spaces with underscores. Autopilot caches access tokens in worker memory and
+refreshes them before expiry; tokens are not written into the model ConfigMap.
+
+For `client_secret_basic` or `client_secret_post`, put the OAuth client secret
+in the existing `authExistingSecret`, and set `clientSecretKey` to that Secret
+key. The chart exposes the secret to the Autopilot process; it is not included
+in the generated profile ConfigMap. For example, with a Secret key named
+`OUTBOUND_CLIENT_SECRET`:
+
+```yaml
+autopilot:
+  customOpenAI:
+    authExistingSecret: autopilot-outbound-auth
+    authProfiles:
+      llm-client:
+        type: oauth2
+        grantType: client_credentials
+        tokenUrl: "https://identity.example.com/oauth2/token"
+        clientId: "autopilot-client"
+        clientAuth: client_secret_basic # or client_secret_post
+        clientSecretKey: OUTBOUND_CLIENT_SECRET
+        scopes:
+          - "api://model-gateway/invoke"
+```
+
+Create the Secret with the literal client-secret value (Kubernetes handles
+Secret storage encoding):
+
+```bash
+read -rsp 'OAuth client secret: ' OUTBOUND_CLIENT_SECRET
+printf '\n'
+umask 077
+printf '%s' "$OUTBOUND_CLIENT_SECRET" > /tmp/outbound-client-secret
+unset OUTBOUND_CLIENT_SECRET
+kubectl create secret generic autopilot-outbound-auth \
+  --namespace <NAMESPACE> \
+  --from-file=OUTBOUND_CLIENT_SECRET=/tmp/outbound-client-secret \
+  --dry-run=client -o yaml | kubectl apply -f -
+rm -f /tmp/outbound-client-secret
+```
+
+### Option 3: OAuth 2.0 password grant
+
+Use this only when the authorization server explicitly supports and approves
+the Resource Owner Password Credentials grant for the service-user use case.
+The grant sends the service username and password to the token endpoint. Prefer
+a workload identity or another non-password grant when available.
+
+The profile requires `clientId`, a token URL, and service-user username and
+password. If the authorization server requires client authentication, configure
+`clientAuth` as `client_secret_basic` or `client_secret_post` and provide its
+client secret. The example below uses `client_secret_post`; use the method
+required by your authorization server.
+
+Create or reference a Kubernetes Secret containing the client secret and
+service-user credentials:
+
+```bash
+kubectl create secret generic model-gateway-password-grant \
+  --namespace <NAMESPACE> \
+  --from-literal=GATEWAY_CLIENT_SECRET='<client-secret>' \
+  --from-literal=GATEWAY_SERVICE_USERNAME='<service-username>' \
+  --from-literal=GATEWAY_SERVICE_PASSWORD='<service-password>'
+```
+
+Configure the OAuth profile and associate it with the custom provider. Replace
+the endpoint, client ID, audience, scopes, Secret keys, and provider URL with
+values for your environment:
+
+```yaml
+autopilot:
+  customOpenAI:
+    authExistingSecret: model-gateway-password-grant
+    authProfiles:
+      model-gateway-password:
+        type: oauth2
+        grantType: password
+        tokenUrl: "https://identity.example.com/oauth/token"
+        clientId: "autopilot-service-client"
+        clientAuth: client_secret_post
+        clientSecretKey: GATEWAY_CLIENT_SECRET
+        usernameKey: GATEWAY_SERVICE_USERNAME
+        passwordKey: GATEWAY_SERVICE_PASSWORD
+        audience: "https://model-gateway.example.com"
+        scopes:
+          - "models:invoke"
+        refreshBufferSeconds: 60
+    providers:
+      - creator: enterprise-gateway
+        baseUrl: "https://model-gateway.example.com/v1"
+        authProfile: model-gateway-password
+```
+
+The username, password, and optional client secret are sourced from the
+referenced Kubernetes Secret and are not written into the generated OAuth
+profile ConfigMap. Audience and scope are sent as token-request parameters only
+when configured; confirm that the authorization server supports them.
+
+### Add the custom model to `files/default-models.json`
+
+Use a model entry whose `creator` exactly matches `customOpenAI.providers[].creator`.
+Keep slashes out of `model_name`; put provider-specific IDs such as
+`vendor/chat-free` in `name`. `model_id` is the public Autopilot identifier.
+
+The following is a complete, minimal `models` plus `default_models` example.
+The fast and smart defaults are full model records, not references by ID:
+
+The bundled `files/default-models.json` also includes a non-default example
+model, `custom/oauth-gateway/Chat-Model/1`. To use it, configure a custom
+provider with `creator: oauth-gateway` and set that provider's `authProfile` to
+the name of an entry under `customOpenAI.authProfiles`. The model record selects
+the provider by `creator`; the provider configuration links that creator to the
+OAuth profile. The bundled example is not selected as a fast or smart default.
 
 ```json
 {
-  "provider": "custom",
-  "creator": "openrouter",
-  "model_name": "Free",
-  "model_mapping_id": "openrouter-free",
-  "name": "openrouter/free",
-  "input_tokens": 200000,
-  "output_tokens": 8192,
-  "type": "chat_completion",
-  "model_id": "custom/openrouter/Free/1",
-  "version": "1",
-  "model_path": ["/chat/completions"],
-  "supported_capabilities": {
-    "streaming": true,
-    "functions": true,
-    "json_mode": true,
-    "is_multimodal": false
-  }
-}
-```
-
-To use this model as the default fast and smart model, set it in the `default_models` section of your models JSON:
-
-```json
-{
-  "models": [ ... ],
+  "models": [
+    {
+      "provider": "custom",
+      "creator": "oauth-api",
+      "model_name": "Chat-Free",
+      "model_label": "Chat Free",
+      "name": "vendor/chat-free",
+      "model_mapping_id": "vendor/chat-free",
+      "model_id": "custom/oauth-api/Chat-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    }
+  ],
   "default_models": {
-    "fast": { "provider": "custom", "creator": "openrouter", "model_id": "custom/openrouter/Free/1", ... },
-    "smart": { "provider": "custom", "creator": "openrouter", "model_id": "custom/openrouter/Free/1", ... }
+    "fast": {
+      "provider": "custom",
+      "creator": "oauth-api",
+      "model_name": "Chat-Free",
+      "model_label": "Chat Free",
+      "name": "vendor/chat-free",
+      "model_mapping_id": "vendor/chat-free",
+      "model_id": "custom/oauth-api/Chat-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    },
+    "smart": {
+      "provider": "custom",
+      "creator": "oauth-api",
+      "model_name": "Chat-Free",
+      "model_label": "Chat Free",
+      "name": "vendor/chat-free",
+      "model_mapping_id": "vendor/chat-free",
+      "model_id": "custom/oauth-api/Chat-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    }
   }
 }
 ```
 
-### Model JSON fields for custom providers
+- `model_path` is appended to `baseUrl`; for an OpenAI-compatible chat endpoint,
+  use `"/chat/completions"` when the base URL already ends in `/v1`.
+- `deprecation_info` must be an object, for example
+  `{"is_deprecated": false}`.
+- Set capability flags to what the upstream model actually supports. For a
+  router that can select different underlying models, enable tool calling or
+  JSON mode only when the selected models support them consistently.
+- Set `deployModelsConfigMap: true` to use the bundled `files/default-models.json`,
+  or put the JSON in `customModels.inline` / an existing ConfigMap as described
+  in [Model list configuration](#model-list-configuration).
 
-| Field | Description |
-|---|---|
-| `provider` | Must be `custom`. |
-| `creator` | Must match the `creator` value in `customOpenAI.providers`. Used to look up `CUSTOM_OPENAI_<CREATOR>_BASE_URL` and `CUSTOM_OPENAI_<CREATOR>_API_KEY`. |
-| `model_name` | Display name for the model. Must not contain slashes. |
-| `name` | Actual model identifier sent to the provider API as the `model` parameter (for example, `openrouter/free`). |
-| `model_path` | Array with the API path suffix appended to `baseUrl` (for example, `["/chat/completions"]`). |
-| `model_id` | Must follow the format `custom/<creator>/<model_name>/<version>` (no slashes in `model_name`). |
+### Example: API key for fast, OAuth for smart
+
+Both authentication methods can be configured in one release by using a
+different `creator` for each connection. In this example:
+
+- `fast` uses direct API-key authentication from Autopilot to OpenRouter.
+- `smart` uses OAuth 2.0 `private_key_jwt` from Autopilot to an OAuth-protected
+  gateway. The gateway may use its own upstream credential to call a model
+  provider; that credential is not sent by Autopilot.
+- The two providers have separate model IDs, URLs, and credentials.
+
+```mermaid
+flowchart LR
+    F[fast model_id<br/>custom/openrouter/OpenRouter-Free/1] --> FM[Model entry<br/>creator=openrouter<br/>name=openrouter/free]
+    FM --> FP[Provider config<br/>baseUrl=https://openrouter.ai/api/v1<br/>API key from Secret]
+    FP -->|API key| OR[OpenRouter]
+
+    S[smart model_id<br/>custom/enterprise-gateway/Chat-Free/1] --> SM[Model entry<br/>creator=enterprise-gateway<br/>name=vendor/chat-free]
+    SM --> SP[Provider config<br/>baseUrl=https://gateway.example.com/v1<br/>authProfile=llm-client]
+    SP --> AP[OAuth profile<br/>tokenUrl + clientId + privateKeyKey]
+    AP -->|private_key_jwt exchange| IDP[OAuth authorization server]
+    IDP -->|bearer access token| GW[OAuth-protected gateway]
+    GW -->|gateway-owned credential| UP[Upstream model provider]
+```
+
+Store the direct OpenRouter API key and OAuth private key in separate Secrets.
+The API-key Secret key follows the creator alias, while `privateKeyKey` names
+the key in the OAuth Secret:
+
+```bash
+kubectl create secret generic autopilot-provider-keys \
+  --namespace <NAMESPACE> \
+  --from-literal=CUSTOM_OPENAI_OPENROUTER_API_KEY='<openrouter-api-key>'
+
+umask 077
+base64 -w0 /secure/path/outbound-client-private.pem > /tmp/outbound-client-private-key-b64
+kubectl create secret generic autopilot-outbound-auth \
+  --namespace <NAMESPACE> \
+  --from-file=OUTBOUND_CLIENT_PRIVATE_KEY_B64=/tmp/outbound-client-private-key-b64
+rm -f /tmp/outbound-client-private-key-b64
+```
+
+Configure both provider entries and the OAuth profile. Merge these keys into
+the chart's existing release values; keep the Secret contents out of values
+files:
+
+```yaml
+autopilot:
+  customOpenAI:
+    existingSecret: autopilot-provider-keys
+    authExistingSecret: autopilot-outbound-auth
+    authProfiles:
+      llm-client:
+        type: oauth2
+        grantType: client_credentials
+        tokenUrl: "https://identity.example.com/oauth2/token"
+        clientId: "autopilot-client"
+        clientAuth: private_key_jwt
+        privateKeyKey: OUTBOUND_CLIENT_PRIVATE_KEY_B64
+        privateKeyAlgorithm: RS256
+        scopes:
+          - "api://model-gateway/invoke"
+        refreshBufferSeconds: 60
+    providers:
+      - creator: openrouter
+        baseUrl: "https://openrouter.ai/api/v1"
+      - creator: enterprise-gateway
+        baseUrl: "https://gateway.example.com/v1"
+        authProfile: llm-client
+```
+
+Add both model entries to `files/default-models.json`. The two default entries
+are full records and must stay consistent with the models in the `models` list:
+
+```json
+{
+  "models": [
+    {
+      "provider": "custom",
+      "creator": "openrouter",
+      "model_name": "OpenRouter-Free",
+      "model_label": "OpenRouter Free (API key)",
+      "name": "openrouter/free",
+      "model_mapping_id": "openrouter/free",
+      "model_id": "custom/openrouter/OpenRouter-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    },
+    {
+      "provider": "custom",
+      "creator": "enterprise-gateway",
+      "model_name": "Chat-Free",
+      "model_label": "Chat Free (OAuth gateway)",
+      "name": "vendor/chat-free",
+      "model_mapping_id": "vendor/chat-free",
+      "model_id": "custom/enterprise-gateway/Chat-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    }
+  ],
+  "default_models": {
+    "fast": {
+      "provider": "custom",
+      "creator": "openrouter",
+      "model_name": "OpenRouter-Free",
+      "model_label": "OpenRouter Free (API key)",
+      "name": "openrouter/free",
+      "model_mapping_id": "openrouter/free",
+      "model_id": "custom/openrouter/OpenRouter-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    },
+    "smart": {
+      "provider": "custom",
+      "creator": "enterprise-gateway",
+      "model_name": "Chat-Free",
+      "model_label": "Chat Free (OAuth gateway)",
+      "name": "vendor/chat-free",
+      "model_mapping_id": "vendor/chat-free",
+      "model_id": "custom/enterprise-gateway/Chat-Free/1",
+      "version": "1",
+      "input_tokens": 32768,
+      "output_tokens": 4096,
+      "type": "chat_completion",
+      "model_path": ["/chat/completions"],
+      "deprecation_info": {"is_deprecated": false},
+      "supported_capabilities": {
+        "streaming": true,
+        "multimodal": [],
+        "functions": true,
+        "parallel_function_calling": true,
+        "json_mode": true,
+        "is_multimodal": false
+      },
+      "parameters": {}
+    }
+  }
+}
+```
+
+The `creator` in each model record must match exactly one configured provider.
+The `fast` and `smart` default records select the corresponding models above.
+The OpenRouter API-key Secret is used only by the direct OpenRouter provider.
+The OAuth client credential is used only at the authorization server's token
+endpoint; it is not the API key for the OAuth-protected API.
+
+### Deploy and verify
+
+- Store the client private key in the Secret referenced by `authExistingSecret`.
+- Apply the Helm upgrade with the release's existing values and the updated
+  custom provider/model values. Preserve existing release values and apply your
+  custom values file last so it overrides only the intended settings:
+
+  ```bash
+  helm upgrade <RELEASE-NAME> <CHART-REFERENCE> \
+    --namespace <NAMESPACE> \
+    --reuse-values \
+    -f <CUSTOM-VALUES.yaml>
+  ```
+
+  If you do not use `--reuse-values`, pass the release's complete existing
+  values files before `-f <CUSTOM-VALUES.yaml>`.
+- Wait for the Deployment rollout:
+
+  ```bash
+  kubectl rollout status deployment/<DEPLOYMENT-NAME> -n <NAMESPACE> --timeout=180s
+  ```
+
+- Confirm the model appears in `GET /v1/isolations/{isolationID}/models`.
+- Send a chat request with `modelid` set to
+  `custom/oauth-api/Chat-Free/1`. To test streaming, set `"stream": true`
+  as a top-level boolean in the request body.
+
+### Troubleshooting checklist
+
+- **Unknown model:** confirm the model's `creator` matches the provider alias,
+  the model ID follows `custom/<creator>/<model_name>/<version>`, and the pod
+  has loaded the updated model ConfigMap. Restart pods after changing a mounted
+  ConfigMap if the file is mounted using `subPath`.
+- **Invalid client authentication:** for `private_key_jwt`, confirm
+  `privateKeyKey` matches a key in `authExistingSecret` and that the registered
+  public key matches the private key. The value must be base64-encoded PEM,
+  encoded once; Kubernetes applies its own Secret storage encoding. For
+  client-secret methods, confirm `clientSecretKey` matches the Secret key.
+- **Token endpoint rejects the grant or credentials:** verify the client ID,
+  token URL, grant type, client-authentication method, and configured scope or
+  audience. For the password grant, also confirm the service username and
+  password Secret keys are correct and that the authorization server permits
+  the password grant for this client.
+- **API returns 401/403:** verify the access token has not expired and that the
+  API trusts its issuer and audience and permits its scopes.
+- **Stale Secret value:** restart the Autopilot Deployment after changing a
+  Secret referenced through an environment variable.
 
 ## Example deployment configuration
 
