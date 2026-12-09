@@ -29,6 +29,22 @@
  {{- end -}}
 {{- end }}
 
+{{- define "isEncryptionEnabled" }}
+  {{- if .Values.encryption.enabled  -}}
+   true
+  {{- else -}}
+   false
+  {{- end -}}
+{{- end -}}
+
+{{- define "isHighlySecureCryptoModeEnabled" }}
+  {{- if and ( .Values.encryption.enabled ) ( .Values.global.highlySecureCryptoModeEnabled) -}}
+   true
+  {{- else -}}
+   false
+  {{- end -}}
+{{- end -}}
+
 {{- define "hazelcastVolumeCredentials" }}hazelcast-volume-credentials{{- end }}
 
 {{- define "hazelcastVolumeTemplate" }}
@@ -74,6 +90,15 @@ false
 
 # Override this template to generate additional pod labels that are dynamically composed during helm deployment (do not indent annotations)
 {{- define "generatedClusteringServicePodLabels" }}
+{{- end }}
+
+# Renders statefulsetAnnotations for the Clustering Service and Hazelcast StatefulSets as quoted strings; values are evaluated with tpl and keys set to null are omitted
+{{- define "hazelcastStatefulSetAnnotations" }}
+{{- range $key, $value := .Values.statefulsetAnnotations }}
+{{- if not (kindIs "invalid" $value) }}
+{{ $key }}: {{ tpl (toString $value) $ | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 

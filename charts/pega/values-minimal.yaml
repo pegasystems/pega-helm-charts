@@ -13,6 +13,15 @@ global:
   # Deploy Pega nodes
   actions:
     execute: "deploy"
+
+  # Health probe endpoint profile applied to the liveness, readiness and startup probes of all tiers.
+  # standard: uses the existing probe API.
+  # dedicated: uses more specific health check APIs: /<context>/PRRestService/monitor/pingService/liveness, /readiness and /startup
+  # IMPORTANT: 'dedicated' is supported only on Pega Platform 27.1.0 and later. Using it with an earlier
+  # version will cause the deployment to fail (the probes will fail and the pods will not become ready).
+  probes:
+    profile: "standard"
+
   # Add custom certificates to be mounted to container
   # to support custom certificates as plain text (less secure), pass them directly using the certificates parameter;
   # to support multiple custom certificates as external secrets, specify each of your external secrets
@@ -23,6 +32,12 @@ global:
   # Add krb5.conf file content here.
   # Feature is used for Decisioning data flows to fetch data from Kafka or HBase streams
   kerberos: {}
+
+  # Set to true to comply with NIST SP 800-53 and NIST SP 800-131.
+  # Starting in Pega Platform version '25, highlySecureCryptoModeEnabled has been deprecated in favor of global.fips140_3Mode.
+  # Please reference this article for more information:
+  # https://docs.pega.com/bundle/platform/page/platform/security/enabling-fips-140-3.html
+  highlySecureCryptoModeEnabled: false
 
   # If a storage class to be passed to the VolumeClaimTemplates in search and stream pods, it can be specified here:
   storageClassName: ""
@@ -62,6 +77,16 @@ global:
     rulesSchema: "YOUR_RULES_SCHEMA"
     dataSchema: "YOUR_DATA_SCHEMA"
     customerDataSchema: ""
+
+  # Specify a container containing curl utility which can be used to download JDBC Driver.  If specified, this container will be used as
+  # an init container in installer job to download the JDBC driver and copy to shared volume. This functionality is provided in preparation
+  # for removing curl from the installer and runtime images. The sharedVolumeSize parameter specifies the size of the shared volume to be used
+  # between the the init container and the main Pega pod. The default value is 10Mi. This value can be increased if required to accommodate
+  # larger JDBC driver files.
+  # downloadContainer:
+  #   image: "YOUR_DOWNLOAD_CONTAINER_IMAGE:TAG"
+  #   imagePullPolicy: "IfNotPresent"
+  #   sharedVolumeSize: "10Mi"
 
   customArtifactory:
     # If you use a secured custom artifactory to manager your JDBC driver,
@@ -113,11 +138,11 @@ global:
 
   # Specify the Pega tiers to deploy
   # For a minimal deployment, use a single tier to reduce resource consumption.
-  # Note: The nodeType Stream is deprecated, please remove it and enable externalized Kafka service
+  # Note: The nodeType Stream is not supported, enable externalized Kafka service instead.
   # configuration under External Services
   tier:
     - name: "minikube"
-      nodeType: "Stream,BackgroundProcessing,WebUser,Search"
+      nodeType: "BackgroundProcessing,WebUser,Search"
 
       service:
         httpEnabled: true
@@ -131,7 +156,7 @@ global:
           # To avoid entering the certificate values in plain text, configure the keystore, keystorepassword, cacertificate parameter
           # values in the External Secrets Manager, and enter the external secret name below
           # make sure the keys in the secret should be TOMCAT_KEYSTORE_CONTENT, TOMCAT_KEYSTORE_PASSWORD and ca.crt respectively
-          external_secret_name: ""
+          external_secret_names: []
           keystore:
           keystorepassword:
           port: 443
@@ -199,6 +224,10 @@ dds:
   externalNodes: ""
   # TCP Port to connect to cassandra.
   port: "9042"
+  # The local Cassandra datacenter.
+  localDatacenter: ""
+  # A list of all the datacenters in the Cassandra cluster.
+  datacenters: ""
   # The username for authentication with the Cassandra cluster.
   username: "dnode_ext"
   # The password for authentication with the Cassandra cluster.
@@ -245,7 +274,9 @@ hazelcast:
 
   # Setting below to true will deploy Pega Platform using a client-server Hazelcast model for version 8.8 and later.
   clusteringServiceEnabled: false
-
+  # Set to true to enforce SSL communication between the Clustering Service and Pega Platform.
+  encryption:
+    enabled: false
   # Setting related to Hazelcast migration.
   migration:
     # Set to `true` to initiate the migration job.

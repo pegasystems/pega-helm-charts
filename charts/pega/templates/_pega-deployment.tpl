@@ -5,6 +5,7 @@
 {{- $livenessProbeInitialDelaySeconds := $livenessProbe.initialDelaySeconds | default 200 }}
 {{- $livenessProbeFailureThreshold := $livenessProbe.failureThreshold | default 3 }}
 {{- $livenessProbePeriodSeconds := $livenessProbe.periodSeconds | default 30 }}
+{{- $readinessProbePeriodSeconds := $readinessProbe.periodSeconds | default 10 }}
 {{- $readinessProbeInitialDelaySeconds := $readinessProbe.initialDelaySeconds | default 30 }}
 {{- if (semverCompare ">= 1.18.0-0" (trimPrefix "v" .root.Capabilities.KubeVersion.GitVersion)) }}
   {{- $useStartupProbe = true }}
@@ -15,21 +16,31 @@
 kind: {{ .kind }}
 apiVersion: {{ .apiVersion }}
 metadata:
-  annotations: 
+  annotations:
+# Below are global annotations applied to all pega tiers
 {{- if .root.Values.global.pegaTier }}{{- if .root.Values.global.pegaTier.annotations }}
 {{ toYaml .root.Values.global.pegaTier.annotations | indent 4 }}
 {{- end }}{{- end }}
+# Below are the annotations applied for specific tier
+{{- if .node.deploymentAnnotations }}
+{{ toYaml .node.deploymentAnnotations | indent 4 }}
+{{- end }}
   name: {{ .name }}
   namespace: {{ .root.Release.Namespace }}
   labels:
+# Below are global labels applied to all pega tiers
 {{- if .root.Values.global.pegaTier }}{{- if .root.Values.global.pegaTier.labels }}
 {{ toYaml .root.Values.global.pegaTier.labels | indent 4 }}
 {{- end }}{{- end }}
+# Below are the labels applied for specific tier
+{{- if .node.deploymentLabels }}
+{{ toYaml .node.deploymentLabels | indent 4 }}
+{{- end }}
+{{- include "generatedDeploymentLabels" .root | indent 4 }}
     app: {{ .name }} {{/* This is intentionally always the web name because that's what we call our "app" */}}
     component: Pega
 spec:
-  # Replicas specify the number of copies for {{ .name }}
-  replicas: {{ .node.replicas }}
+{{ include "pega.deployment.replicas" (dict "node" .node) | indent 2 }}
 {{- if (eq .kind "Deployment") }}
   progressDeadlineSeconds: 2147483647
 {{- end }}
@@ -63,10 +74,8 @@ spec:
 
     spec:
 {{- include "generatedDNSConfigAnnotations" .root | indent 6 }}
-{{- if .custom }}
-{{- if .custom.serviceAccountName }}
-      serviceAccountName: {{ .custom.serviceAccountName }}
-{{- end }}
+{{- with include "pegaWorkloadServiceAccountSpec" (dict "root" .root "override" (.custom).serviceAccountName) }}
+{{- . | nindent 6 }}
 {{- end }}
       volumes:
       # Volume used to mount config files.
@@ -77,6 +86,14 @@ spec:
           # Used to specify permissions on files within the volume.
           defaultMode: 420
 {{- include "pegaCredentialVolumeTemplate" .root | indent 6 }}
+{{- include "jdbcLibVolume" (merge .root (dict "chartType" "runtime")) | indent 6 }}
+{{- include "downloadScriptVolume" .root | indent 6 }}
+{{- if (.root.Values.hazelcast.encryption.enabled) }}
+      - name: hz-encryption-secrets
+        secret:
+          defaultMode: 444
+          secretName: hz-encryption-secrets
+{{- end }}
 {{ if or (.root.Values.global.certificates) (.root.Values.global.certificatesSecrets) }}
 {{- include "pegaImportCertificatesTemplate" .root | indent 6 }}
 {{ end }}
@@ -99,6 +116,9 @@ spec:
 {{- end }}
 {{- end }}
       initContainers:
+{{- $credVolumeName := include "pegaVolumeCredentials" .root }}
+{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
+{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
 {{- range $i, $val := .initContainers }}
 {{ include $val $.root | indent 6 }}
 {{- end }}
@@ -117,6 +137,7 @@ spec:
         runAsUser: 9001
         fsGroup: 0
 {{- end }}
+{{- include "tcpKeepAliveProbe" . | indent 8 }}
 {{- if .node.securityContext }}
 {{ toYaml .node.securityContext | indent 8 }}
 {{- end }}
@@ -149,6 +170,12 @@ spec:
 {{ toYaml .custom.ports | indent 8 }}
 {{- end }}
 {{- end }}
+{{- if .custom }}
+{{- if .custom.containerLifecycleHooks }}
+        lifecycle:
+{{ toYaml .custom.containerLifecycleHooks | indent 10 }}
+{{- end }}
+{{- end }}
         # Specify any of the container environment variables here
         env:	
         # Node type of the Pega nodes for {{ .name }}
@@ -161,6 +188,10 @@ spec:
 {{- end }}
         - name: NODE_TYPE
           value: {{ .nodeType }}
+        - name: PEGA_READINESS_PROBE_PERIOD_SECONDS
+          value: {{ $readinessProbePeriodSeconds | quote }}
+        - name: PEGA_LIVENESS_PROBE_PERIOD_SECONDS
+          value: {{ $livenessProbePeriodSeconds | quote }}
         - name: PEGA_APP_CONTEXT_PATH
           value: {{ template "pega.applicationContextPath" . }}
         - name: POD_NAME
@@ -210,6 +241,11 @@ spec:
 {{- else }}
   {{- fail "pegasearch.srsAuth.authType must be either private_key_jwt or client_secret_basic." }}
 {{- end }}
+{{- else if (.root.Values.autopilot.autopilotAuth).enabled }}
+        - name: SERV_AUTH_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+{{- include "autopilotAuthEnvSecretFrom"  .root | indent 14 }}
 {{- end }}
         envFrom:
         - configMapRef:
@@ -262,6 +298,7 @@ spec:
         - name: {{ .name }}
           mountPath: "/opt/pega/kafkadata"
 {{- end }}
+{{- include "jdbcLibVolumeMount" .root | indent 8 }}
 {{- if .custom }}
 {{- if .custom.volumeMounts }}
         # Additional custom mounts
@@ -289,11 +326,15 @@ spec:
         - name: {{ template "pegaKerberosConfig" }}-config
           mountPath: "/opt/pega/kerberos"
 {{- end }}
+{{- if (.root.Values.hazelcast.encryption.enabled) }}
+        - name: hz-encryption-secrets
+          mountPath: "/opt/hazelcast/certs"
+{{- end }}
 
         # LivenessProbe: indicates whether the container is live, i.e. running.
         livenessProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "liveness") | quote }}
             port: {{ $livenessProbe.port | default 8080 }}
             scheme: HTTP
           initialDelaySeconds: {{ $livenessProbeInitialDelaySeconds }}
@@ -304,12 +345,12 @@ spec:
         # ReadinessProbe: indicates whether the container is ready to service requests.
         readinessProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
-            port: {{ $readinessProbe.port | default 8080 }}
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "readiness") | quote }}
+            port: {{ $readinessProbe.port | default (ternary 8081 8080 (eq ((.root.Values.global.probes).profile | default "standard") "dedicated")) }}
             scheme: HTTP
           initialDelaySeconds: {{ $readinessProbeInitialDelaySeconds }}
           timeoutSeconds: {{ $readinessProbe.timeoutSeconds | default 10 }}
-          periodSeconds: {{ $readinessProbe.periodSeconds | default 10 }}
+          periodSeconds: {{ $readinessProbePeriodSeconds }}
           successThreshold: {{ $readinessProbe.successThreshold | default 1 }}
           failureThreshold: {{ $readinessProbe.failureThreshold | default 3 }}
         # StartupProbe: indicates whether the container has completed its startup process, and delays the LivenessProbe
@@ -317,7 +358,7 @@ spec:
         {{- $startupProbe := .node.startupProbe }}
         startupProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "startup") | quote }}
             port: {{ $startupProbe.port | default 8080 }}
             scheme: HTTP
           initialDelaySeconds: {{ $startupProbe.initialDelaySeconds | default 10 }}

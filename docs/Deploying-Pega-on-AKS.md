@@ -23,7 +23,7 @@ Use Kubernetes tools and the customized orchestration tools and Docker images to
 
 4. Configure your network connections in the DNS management zone of your choice so you can log in to Pega Platform - [Logging in to Pega Platform – 10 minutes](#logging-in-to-pega-platform--10-minutes).
 
-To understand how Pega maps Kubernetes objects with Pega applications and services, see [Understanding the Pega deployment architecture](https://community.pega.com/knowledgebase/articles/client-managed-cloud/cloud/understanding-pega-deployment-architecture).
+To understand how Pega maps Kubernetes objects with Pega applications and services, see [Understanding the Pega deployment architecture](https://docs.pega.com/bundle/platform/page/platform/deployment/client-managed-cloud/pega-kubernetes-architecture.html).
 
 ## Assumptions and prerequisites
 
@@ -48,7 +48,7 @@ The following account, resources, and application versions are required for use 
 
 - Pega Docker images – your deployment requires the use of several Docker images that you download and make available in a private Docker registry. For step-by-step details, see [Downloading and managing Pega Platform docker images (linux)](prepping-local-system-runbook-linux.md#downloading-and-managing-pega-platform-docker-images) or [Downloading and managing Pega Platform docker images (windows)](prepping-local-system-runbook-windows.md#downloading-and-managing-pega-platform-docker-images).
 
-- Helm 3.0 or later. Helm is only required to use the Helm charts and not to use the Kubernetes YAML examples directly. For more information, see the [Helm documentation portal](https://helm.sh/docs/).
+- Helm 3.x or Helm 4.x. Helm is only required to use the Helm charts and not to use the Kubernetes YAML examples directly. For more information, see the [Helm documentation portal](https://helm.sh/docs/). To move from Helm 3 to Helm 4, see [Migrating from Helm 3 to Helm 4](migrating-from-helm3-to-helm4.md).
 
 - kubectl – the Kubernetes command-line tool that you use to connect to and manage your Kubernetes resources.
 
@@ -441,7 +441,7 @@ Pega added for this purpose in the [pega-helm-charts](https://github.com/pegasys
 
 - context.xml: add additional required data sources
 
-- prlog4j2.xml: modify your logging configuration, if required
+- prlog4j2.xml.tmpl: modify your logging configuration, if required
 
 - prconfig.xml: adjust the standard Pega Platform configuration with known,
     required settings

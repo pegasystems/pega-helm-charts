@@ -159,7 +159,7 @@
 
 # list of either external or internal cassandra nodes
 {{- define "cassandraNodes" }}
-  {{- if .Values.dds.externalNodes -}}
+  {{- if and (.Values.dds) (.Values.dds.externalNodes) -}}
     {{ .Values.dds.externalNodes }}
   {{- else -}}
     {{ template "getCassandraSubchartService" . }}
@@ -168,27 +168,23 @@
 
 # whether or not cassandra is enabled at all (internally or externally)
 {{- define "cassandraEnabled" }}
-  {{- if .Values.dds.externalNodes -}}
+  {{- if and (.Values.dds) (.Values.dds.externalNodes) -}}
+    true
+  {{- else if and (.Values.cassandra) (.Values.cassandra.enabled) -}}
     true
   {{- else -}}
-    {{- if .Values.cassandra.enabled -}}
-      true
-    {{- else -}}
-      false
-    {{- end -}}
+    false
   {{- end -}}
 {{- end }}
 
 # whether we should create internal cassandra nodes
 {{- define "internalCassandraEnabled" }}
-  {{- if .Values.dds.externalNodes -}}
+  {{- if and (.Values.dds) (.Values.dds.externalNodes) -}}
     false
+  {{- else if and (.Values.cassandra) (.Values.cassandra.enabled) -}}
+    true
   {{- else -}}
-    {{- if .Values.cassandra.enabled -}}
-      true
-    {{- else -}}
-      false
-    {{- end -}}
+    false
   {{- end -}}
 {{- end }}
 
@@ -295,6 +291,24 @@ until cqlsh -u {{ $cassandraUser | quote }} -p {{ $cassandraPassword | quote }} 
    {{- end -}}
 {{- end }}
 
+# Determine the health probe path for a probe type (liveness, readiness, startup) based on global.probes.profile.
+# standard (default): /<context>/PRRestService/monitor/pingService/ping
+# dedicated:           /<context>/PRRestService/monitor/pingService/<probeType>
+{{- define "pega.probePath" -}}
+{{- $profile := "standard" -}}
+{{- if .root.Values.global.probes -}}
+  {{- $profile = .root.Values.global.probes.profile | default "standard" -}}
+{{- end -}}
+{{- $context := include "pega.applicationContextPath" . -}}
+{{- if eq $profile "standard" -}}
+/{{ $context }}/PRRestService/monitor/pingService/ping
+{{- else if eq $profile "dedicated" -}}
+/{{ $context }}/PRRestService/monitor/pingService/{{ .probeType }}
+{{- else -}}
+{{- fail (printf "global.probes.profile must be either 'standard' or 'dedicated', got '%s'" $profile) -}}
+{{- end -}}
+{{- end }}
+
 {{- define "gkemanagedcertificate" }}
 {{- if (semverCompare ">= 1.19.0-0" (trimPrefix "v" .root.Capabilities.KubeVersion.GitVersion)) }}
 apiVersion: networking.gke.io/v1
@@ -345,6 +359,10 @@ true
 {{- define "generatedPodLabels" }}
 {{- end }}
 
+#Override this template to generate additional deployment labels that are dynamically composed during helm deployment (do not indent labels)
+{{- define "generatedDeploymentLabels" }}
+{{- end }}
+
 #Kerberos config map
 {{- define "pegaKerberosVolumeTemplate" }}
 # Volume used to mount config files.
@@ -392,6 +410,34 @@ key: SRS_OAUTH_PRIVATE_KEY
 {{- else }}
 name: pega-srs-auth-secret
 key: privateKey
+{{- end }}
+{{- end }}
+
+{{- define "autopilotAuthPrivateKey" -}}
+{{- if (.Values.autopilot.autopilotAuth).enabled }}
+    {{- if (.Values.autopilot.autopilotAuth).privateKey }}
+        {{- .Values.autopilot.autopilotAuth.privateKey | b64enc }}
+    {{- else }}
+        {{- fail "A valid entry is required for autopilot.autopilotAuth.privateKey or autopilot.autopilotAuth.external_secret_name, when OAuth authentication is enabled between Autopilot and Pega Infinity i.e. autopilot.autopilotAuth.enabled is true." | quote }}
+    {{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "autopilotAuthEnvSecretFrom" }}
+{{- if .Values.autopilot.autopilotAuth.external_secret_name }}
+name: {{ .Values.autopilot.autopilotAuth.external_secret_name }}
+key: AUTOPILOT_OAUTH_PRIVATE_KEY
+{{- else }}
+name: pega-autopilot-auth-secret
+key: privateKey
+{{- end }}
+{{- end }}
+
+{{- define "tcpKeepAliveProbe" }}
+{{- if .node.tcpKeepAliveProbe }}
+sysctls:
+- name: net.ipv4.tcp_keepalive_time
+  value: "{{ .node.tcpKeepAliveProbe }}"
 {{- end }}
 {{- end }}
 
@@ -507,6 +553,30 @@ servicePort: use-annotation
   {{- end -}}
 {{- end -}}
 
+{{- define "isHzEncryptionEnabled" }}
+  {{- if .Values.hazelcast.encryption.enabled -}}
+    true
+  {{- else -}}
+    false
+  {{- end -}}
+{{- end -}}
+
+{{- define "isHzHighlySecureCryptoModeEnabled" }}
+  {{- if and .Values.hazelcast.encryption.enabled  .Values.global.highlySecureCryptoModeEnabled -}}
+    true
+  {{- else -}}
+    false
+  {{- end -}}
+{{- end -}}
+
+{{- define "isPegaHighlySecureCryptoModeEnabled" }}
+  {{- if .Values.global.highlySecureCryptoModeEnabled -}}
+    true
+  {{- else -}}
+    false
+  {{- end -}}
+{{- end -}}
+
 {{- define "pegaCredentialVolumeTemplate" }}
 - name: {{ template "pegaVolumeCredentials" }}
   projected:
@@ -527,7 +597,34 @@ servicePort: use-annotation
     {{- $artifactoryDict := dict "deploySecret" "deployArtifactorySecret" "deployNonExtsecret" "deployNonExtArtifactorySecret" "extSecretName" .Values.global.customArtifactory.authentication.external_secret_name "nonExtSecretName" "pega-custom-artifactory-secret-name" "context" $ -}}
     {{ include "secretResolver" $artifactoryDict | indent 4}}
 
+    {{- $srsDict := dict "deploySecret" "deploySRSSecret" "deployNonExtsecret" "deployNonExtSRSSecret" "extSecretName" .Values.pegasearch.srsMTLS.external_secret_name "nonExtSecretName" "pega-srs-mtls-secret-name" "context" $ -}}
+    {{ include "secretResolver" $srsDict | indent 4}}
+
     - secret:
         name: {{ include "pega-diagnostic-secret-name" $}}
-
+  {{- if (eq (include "isHzEncryptionEnabled" .) "true") }}
+    - secret:
+        name: hz-encryption-secrets
+        items:
+          - key: HZ_SSL_KEYSTORE_PASSWORD
+            path: HZ_SSL_KEYSTORE_PASSWORD
+          - key: HZ_SSL_TRUSTSTORE_PASSWORD
+            path: HZ_SSL_TRUSTSTORE_PASSWORD
+  {{- end}}
 {{- end}}
+
+{{- define "isPega25OrLater"}}
+  {{- if .Values.global.pegaVersion }}
+    {{- /* Check provided release if using 8.x version pattern */ -}}
+    {{- if (semverCompare "^8.25.0-0" (trimPrefix "branch-" .Values.global.pegaVersion)) -}}
+      "true"
+    {{- /* Check provided release if using 25.x.x version pattern */ -}}
+    {{- else if (semverCompare ">= 25.1.0-0" (trimPrefix "branch-" .Values.global.pegaVersion)) -}}
+      "true"
+    {{- else -}}
+      "false"
+    {{- end -}}
+  {{- else }}
+    "false"
+  {{- end }}
+{{- end }}

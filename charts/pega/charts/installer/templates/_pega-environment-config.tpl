@@ -8,7 +8,7 @@ data:
   JDBC_URL: {{ .Values.global.jdbc.url }}
   # Class name of the DB's JDBC driver
   JDBC_CLASS: {{ .Values.global.jdbc.driverClass }}
-{{- if .Values.global.jdbc.driverUri }}
+{{- if and .Values.global.jdbc.driverUri (eq (include "usesICDownload" .) "false")}}
   # URI that the JDBC driver can be downloaded from
   JDBC_DRIVER_URI: {{ .Values.global.jdbc.driverUri }}
 {{- end }}
@@ -36,9 +36,9 @@ data:
   # Specify the workload manager to load UDFs into db2zos
   DB2ZOS_UDF_WLM: {{ .Values.zos.db2zosUdfWlm}}
 {{- end }}
-{{- if .Values.distributionKitURL }}
+{{- if and (ne (include "distributionKitUrl" .) "") (eq (include "usesKitICDownload" .) "false") }}
   # Distribution kit URL
-  DISTRIBUTION_KIT_URL: {{ .Values.distributionKitURL }}
+  DISTRIBUTION_KIT_URL: {{ include "distributionKitUrl" . }}
 {{- end }}
 {{- if .Values.bypassLoadEngineClasses }}
   # Bypass loading engine classes into database during installation
@@ -50,6 +50,15 @@ data:
 {{- end }}
   # Enable ssl verification for jdbc driver download
   ENABLE_CUSTOM_ARTIFACTORY_SSL_VERIFICATION: {{ .Values.global.customArtifactory.enableSSLVerification | quote }}
+  # Custom JVM arguments for the installer
+  CUSTOM_JVM_ARGS: {{ .Values.customJVMArgs | quote }}
+{{- if .Values.global.fips140_3Mode }}
+  FIPS_140_3_MODE: {{ .Values.global.fips140_3Mode | quote }}
+{{- end }}
+{{- if .Values.global.highlySecureCryptoModeEnabled }}
+  HIGHLY_SECURE_CRYPTO_MODE_ENABLED: "true"
+{{- end }}
+  DEFAULT_MAX_HEAP_SIZE: {{ include "installerDefaultMaxHeapSize" . }}
 {{- if .Values.advancedSettings }}
   ADVANCED_SETTINGS: |-
 {{- range .Values.advancedSettings }}

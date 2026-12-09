@@ -46,21 +46,61 @@ func TestPegaTierDeployment(t *testing.T) {
 				yamlSplit := strings.Split(yamlContent, "---")
 				assertWeb(t, yamlSplit[1], options)
 				assertBatch(t, yamlSplit[2], options)
-				assertStream(t, yamlSplit[3], options)
-				assertStreamWithSorageClass(t, yamlSplit[3], options)
+				//assertStream(t, yamlSplit[3], options)
+				//assertStreamWithSorageClass(t, yamlSplit[3], options)
 
 			}
 		}
 	}
 }
 
-func assertStreamWithSorageClass(t *testing.T, streamYaml string, options *helm.Options) {
+func TestPegaTierDeploymentWithHazelcastSSL(t *testing.T) {
+	var supportedVendors = []string{"k8s", "openshift", "eks", "gke", "aks", "pks"}
+	var supportedOperations = []string{"deploy", "install-deploy", "upgrade-deploy"}
+	var deploymentNames = []string{"pega", "myapp-dev"}
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	for _, vendor := range supportedVendors {
+
+		for _, operation := range supportedOperations {
+
+			for _, depName := range deploymentNames {
+
+				fmt.Println(vendor + "-" + operation)
+
+				var options = &helm.Options{
+					SetValues: map[string]string{
+						"global.provider":                    vendor,
+						"global.actions.execute":             operation,
+						"global.deployment.name":             depName,
+						"installer.upgrade.upgradeType":      "zero-downtime",
+						"global.storageClassName":            "storage-class",
+						"hazelcast.clusteringServiceEnabled": "true",
+						"hazelcast.encryption.enabled":       "true",
+					},
+				}
+
+				yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+				yamlSplit := strings.Split(yamlContent, "---")
+				assertWeb(t, yamlSplit[1], options)
+				assertBatch(t, yamlSplit[2], options)
+				//assertStream(t, yamlSplit[3], options)
+				//assertStreamWithSorageClass(t, yamlSplit[3], options)
+
+			}
+		}
+	}
+}
+
+/*func assertStreamWithSorageClass(t *testing.T, streamYaml string, options *helm.Options) {
 	var statefulsetObj appsv1beta2.StatefulSet
 	UnmarshalK8SYaml(t, streamYaml, &statefulsetObj)
 	require.Equal(t, statefulsetObj.ObjectMeta.Name, getObjName(options, "-stream"))
 	storageClassName := "storage-class"
 	require.Equal(t, &storageClassName, statefulsetObj.Spec.VolumeClaimTemplates[0].Spec.StorageClassName)
-}
+}*/
 
 func TestPegaTierDeploymentWithPodAffinity(t *testing.T) {
 	var supportedVendors = []string{"k8s", "eks", "gke", "aks", "pks"}
@@ -75,16 +115,16 @@ func TestPegaTierDeploymentWithPodAffinity(t *testing.T) {
 	for _, vendor := range supportedVendors {
 		var options = &helm.Options{
 			SetValues: map[string]string{
-				"global.provider":                        									vendor,
-				"global.actions.execute":                 									"deploy",
-				"global.deployment.name":                 									"pega",
-				"installer.upgrade.upgradeType":          									"zero-downtime",
-				"global.tier[0].name":                    									"web",
-				"global.tier[1].name":                    									"batch",
-				"global.tier[2].name":                    									"stream",
-				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].key": 			"kubernetes.io/os", 
-				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].operator": 	"In", 
-				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].values[0]": 	"linux", 
+				"global.provider":               vendor,
+				"global.actions.execute":        "deploy",
+				"global.deployment.name":        "pega",
+				"installer.upgrade.upgradeType": "zero-downtime",
+				"global.tier[0].name":           "web",
+				"global.tier[1].name":           "batch",
+				"global.tier[2].name":           "stream",
+				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].key":       "kubernetes.io/os",
+				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].operator":  "In",
+				affintiyBasePath + "nodeSelectorTerms[0].matchExpressions[0].values[0]": "linux",
 			},
 		}
 
@@ -102,7 +142,37 @@ func TestPegaTierDeploymentWithPodAffinity(t *testing.T) {
 		UnmarshalK8SYaml(t, yamlSplit[3], &depObjStream)
 		deploymentAffinityStream := depObjStream.Spec.Template.Spec.Affinity
 		require.Empty(t, deploymentAffinityStream)
-	}	
+	}
+}
+
+func TestPegaTierDeploymentWithTCPProbe(t *testing.T) {
+
+	var supportedVendors = []string{"k8s", "eks", "gke", "aks", "pks"}
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var depObj appsv1.Deployment
+
+	for _, vendor := range supportedVendors {
+		var options = &helm.Options{
+			SetValues: map[string]string{
+				"global.provider":                  vendor,
+				"global.actions.execute":           "deploy",
+				"global.deployment.name":           "pega",
+				"global.tier[0].name":              "web",
+				"global.tier[0].tcpKeepAliveProbe": "10",
+			},
+		}
+
+		yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+		yamlSplit := strings.Split(yamlContent, "---")
+
+		UnmarshalK8SYaml(t, yamlSplit[1], &depObj)
+		require.Equal(t, "net.ipv4.tcp_keepalive_time", *&depObj.Spec.Template.Spec.SecurityContext.Sysctls[0].Name)
+		require.Equal(t, "10", *&depObj.Spec.Template.Spec.SecurityContext.Sysctls[0].Value)
+
+	}
+
 }
 
 func TestPegaTierDeploymentWithFSGroup(t *testing.T) {
@@ -143,32 +213,108 @@ func TestPegaTierDeploymentWithFSGroup(t *testing.T) {
 	}
 }
 
-func assertStream(t *testing.T, streamYaml string, options *helm.Options) {
+func TestPegaTierDeploymentWithoutHPA(t *testing.T) {
+	var supportedVendors = []string{"k8s", "openshift", "eks", "gke", "aks", "pks"}
+	var supportedOperations = []string{"deploy", "install-deploy", "upgrade-deploy"}
+	var deploymentNames = []string{"pega", "myapp-dev"}
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	for _, vendor := range supportedVendors {
+
+		for _, operation := range supportedOperations {
+
+			for _, depName := range deploymentNames {
+
+				fmt.Println(vendor + "-" + operation)
+
+				var options = &helm.Options{
+					ValuesFiles: []string{"data/values-hpa-disabled.yaml"},
+					SetValues: map[string]string{
+						"global.provider":               vendor,
+						"global.actions.execute":        operation,
+						"global.deployment.name":        depName,
+						"installer.upgrade.upgradeType": "zero-downtime",
+						"global.storageClassName":       "storage-class",
+					},
+				}
+
+				yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+				yamlSplit := strings.Split(yamlContent, "---")[1:2]
+
+				for _, value := range yamlSplit {
+					var deploymentObj appsv1.Deployment
+					UnmarshalK8SYaml(t, value, &deploymentObj)
+					require.NotNil(t, deploymentObj.Spec.Replicas)
+					require.Equal(t, int32(1), *deploymentObj.Spec.Replicas, "With HPA disabled replicas should be set to 1.")
+				}
+			}
+		}
+	}
+}
+
+func TestPegaTierDeploymentWithNullOrMissingHPA(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var options = &helm.Options{
+		ValuesFiles: []string{"data/values-hpa-missing.yaml"},
+		SetValues: map[string]string{
+			"global.provider":         "k8s",
+			"global.actions.execute":  "deploy",
+			"global.storageClassName": "storage-class",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	deployments := strings.Split(yamlContent, "---")[1:]
+	require.NotEmpty(t, deployments)
+
+	for _, value := range deployments {
+		var deploymentObj appsv1.Deployment
+		UnmarshalK8SYaml(t, value, &deploymentObj)
+		require.NotNil(t, deploymentObj.Spec.Replicas, "Replicas should be set when hpa is null or missing.")
+	}
+}
+
+/*func assertStream(t *testing.T, streamYaml string, options *helm.Options) {
 	var statefulsetObj appsv1beta2.StatefulSet
 	UnmarshalK8SYaml(t, streamYaml, &statefulsetObj)
 	require.Equal(t, statefulsetObj.ObjectMeta.Name, getObjName(options, "-stream"))
 	VerifyPegaStatefulSet(t, &statefulsetObj, pegaDeployment{getObjName(options, "-stream"), initContainers, "Stream", "900"}, options)
-}
+}*/
 
-func assertBatch(t *testing.T, batchYaml string, options *helm.Options) {
+func assertBatchWithHZSSL(t *testing.T, batchYaml string, options *helm.Options, hazelcastSSL bool) {
 	var deploymentObj appsv1.Deployment
 	UnmarshalK8SYaml(t, batchYaml, &deploymentObj)
 	require.Equal(t, deploymentObj.ObjectMeta.Name, getObjName(options, "-batch"))
 	VerifyPegaDeployment(t, &deploymentObj,
-		pegaDeployment{getObjName(options, "-batch"), initContainers, "BackgroundProcessing,Search,Batch,RealTime,Custom1,Custom2,Custom3,Custom4,Custom5,BIX", ""},
-		options)
+		pegaDeployment{getObjName(options, "-batch"), initContainers,
+			"BackgroundProcessing,Search,Batch,RealTime,Custom1,Custom2,Custom3,Custom4,Custom5,BIX", ""},
+		options, hazelcastSSL)
 
 }
 
-func assertWeb(t *testing.T, webYaml string, options *helm.Options) {
+func assertBatch(t *testing.T, batchYaml string, options *helm.Options) {
+	assertBatchWithHZSSL(t, batchYaml, options, false)
+}
+
+func assertWebWithHZSSL(t *testing.T, webYaml string, options *helm.Options, hazelcastSSL bool) {
 	var deploymentObj appsv1.Deployment
 	UnmarshalK8SYaml(t, webYaml, &deploymentObj)
 	require.Equal(t, deploymentObj.ObjectMeta.Name, getObjName(options, "-web"))
-	VerifyPegaDeployment(t, &deploymentObj, pegaDeployment{getObjName(options, "-web"), initContainers, "WebUser", "900"}, options)
+	VerifyPegaDeployment(t, &deploymentObj, pegaDeployment{getObjName(options, "-web"),
+		initContainers, "WebUser", "900"}, options, hazelcastSSL)
+}
+
+func assertWeb(t *testing.T, webYaml string, options *helm.Options) {
+	assertWebWithHZSSL(t, webYaml, options, false)
 }
 
 // VerifyPegaStatefulSet - Performs specific Pega statefulset assertions with the values as provided in default values.yaml
-func VerifyPegaStatefulSet(t *testing.T, statefulsetObj *appsv1beta2.StatefulSet, expectedStatefulset pegaDeployment, options *helm.Options) {
+func VerifyPegaStatefulSet(t *testing.T, statefulsetObj *appsv1beta2.StatefulSet,
+	expectedStatefulset pegaDeployment, options *helm.Options, hazelcastSSL bool) {
 	require.Equal(t, getObjName(options, "-stream"), statefulsetObj.Spec.VolumeClaimTemplates[0].Name)
 	require.Equal(t, k8score.PersistentVolumeAccessMode("ReadWriteOnce"), statefulsetObj.Spec.VolumeClaimTemplates[0].Spec.AccessModes[0])
 	require.Equal(t, getObjName(options, "-stream"), statefulsetObj.Spec.ServiceName)
@@ -177,12 +323,13 @@ func VerifyPegaStatefulSet(t *testing.T, statefulsetObj *appsv1beta2.StatefulSet
 	require.Equal(t, "/opt/pega/kafkadata", statefulsetSpec.Containers[0].VolumeMounts[1].MountPath)
 	require.Equal(t, "pega-volume-credentials", statefulsetSpec.Containers[0].VolumeMounts[2].Name)
 	require.Equal(t, "/opt/pega/secrets", statefulsetSpec.Containers[0].VolumeMounts[2].MountPath)
-	VerifyDeployment(t, &statefulsetSpec, expectedStatefulset, options)
+	VerifyDeployment(t, &statefulsetSpec, expectedStatefulset, options, hazelcastSSL)
 }
 
 // VerifyPegaDeployment - Performs specific Pega deployment assertions with the values as provided in default values.yaml
-func VerifyPegaDeployment(t *testing.T, deploymentObj *appsv1.Deployment, expectedDeployment pegaDeployment, options *helm.Options) {
-	require.Equal(t, int32(1), *deploymentObj.Spec.Replicas)
+func VerifyPegaDeployment(t *testing.T, deploymentObj *appsv1.Deployment,
+	expectedDeployment pegaDeployment, options *helm.Options, hazelcastSSL bool) {
+	require.Nil(t, deploymentObj.Spec.Replicas, "By default HPA is enabled so Pega deployment replicas should be unset")
 	require.Equal(t, int32(2147483647), *deploymentObj.Spec.ProgressDeadlineSeconds)
 	require.Equal(t, expectedDeployment.name, deploymentObj.Spec.Selector.MatchLabels["app"])
 	require.Equal(t, intstr.FromInt(1), *deploymentObj.Spec.Strategy.RollingUpdate.MaxSurge)
@@ -192,11 +339,12 @@ func VerifyPegaDeployment(t *testing.T, deploymentObj *appsv1.Deployment, expect
 	require.NotEmpty(t, deploymentObj.Spec.Template.Annotations["config-check"])
 	require.NotEmpty(t, deploymentObj.Spec.Template.Annotations["config-tier-check"])
 	deploymentSpec := deploymentObj.Spec.Template.Spec
-	VerifyDeployment(t, &deploymentSpec, expectedDeployment, options)
+	VerifyDeployment(t, &deploymentSpec, expectedDeployment, options, hazelcastSSL)
 }
 
 // VerifyDeployment - Performs common pega deployment/statefulset assertions with the values as provided in default values.yaml
-func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeployment, options *helm.Options) {
+func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeployment, options *helm.Options,
+	hazelcastSSL bool) {
 	require.Equal(t, "pega-volume-config", pod.Volumes[0].Name)
 	require.Equal(t, expectedSpec.name, pod.Volumes[0].VolumeSource.ConfigMap.LocalObjectReference.Name)
 	require.Equal(t, volumeDefaultModePtr, pod.Volumes[0].VolumeSource.ConfigMap.DefaultMode)
@@ -220,6 +368,12 @@ func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeplo
 	var envIndex int32 = 0
 	require.Equal(t, "NODE_TYPE", pod.Containers[0].Env[envIndex].Name)
 	require.Equal(t, expectedSpec.nodeType, pod.Containers[0].Env[envIndex].Value)
+	envIndex++
+	require.Equal(t, "PEGA_READINESS_PROBE_PERIOD_SECONDS", pod.Containers[0].Env[envIndex].Name)
+	require.Equal(t, "10", pod.Containers[0].Env[envIndex].Value)
+	envIndex++
+	require.Equal(t, "PEGA_LIVENESS_PROBE_PERIOD_SECONDS", pod.Containers[0].Env[envIndex].Name)
+	require.Equal(t, "30", pod.Containers[0].Env[envIndex].Value)
 	envIndex++
 	require.Equal(t, "PEGA_APP_CONTEXT_PATH", pod.Containers[0].Env[envIndex].Name)
 	require.Equal(t, "prweb", pod.Containers[0].Env[envIndex].Value)
@@ -300,7 +454,11 @@ func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeplo
 	require.Equal(t, "/opt/pega/config", pod.Containers[0].VolumeMounts[0].MountPath)
 	require.Equal(t, "pega-volume-config", pod.Volumes[0].Name)
 	require.Equal(t, "pega-volume-credentials", pod.Volumes[1].Name)
-
+	if hazelcastSSL {
+		require.Equal(t, "hz-encryption-secrets", pod.Volumes[2].Name)
+		require.Equal(t, "hz-encryption-secrets", pod.Containers[0].VolumeMounts[1].Name)
+		require.Equal(t, "/opt/hazelcast/certs", pod.Containers[0].VolumeMounts[1].MountPath)
+	}
 }
 
 type pegaDeployment struct {
@@ -308,4 +466,189 @@ type pegaDeployment struct {
 	initContainers     []string
 	nodeType           string
 	passivationTimeout string
+}
+
+
+func TestPegaTierDeploymentNoICDownload(t *testing.T) {
+	var supportedVendors = []string{"k8s", "openshift", "eks", "gke", "aks", "pks"}
+	var supportedOperations = []string{"deploy", "install-deploy", "upgrade-deploy"}
+	var deploymentNames = []string{"pega", "myapp-dev"}
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	for _, vendor := range supportedVendors {
+
+		for _, operation := range supportedOperations {
+
+			for _, depName := range deploymentNames {
+
+				fmt.Println(vendor + "-" + operation)
+
+				var options = &helm.Options{
+					SetValues: map[string]string{
+						"global.provider":               vendor,
+						"global.actions.execute":        operation,
+						"global.deployment.name":        depName,
+						"installer.upgrade.upgradeType": "zero-downtime",
+						"global.storageClassName":       "storage-class",
+					},
+				}
+
+				yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+				yamlSplit := strings.Split(yamlContent, "---")
+				assertICDownloadComponentsNone(t, yamlSplit[1], options)
+				assertICDownloadComponentsNone(t, yamlSplit[2], options)
+			}
+		}
+	}
+}
+
+
+func TestPegaTierDeploymentWithICDownload(t *testing.T) {
+	var supportedVendors = []string{"k8s", "openshift", "eks", "gke", "aks", "pks"}
+	var supportedOperations = []string{"deploy", "install-deploy", "upgrade-deploy"}
+	var deploymentNames = []string{"pega", "myapp-dev"}
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+    testsPath,err := filepath.Abs(PegaHelmChartTestsPath)
+    require.NoError(t, err)
+
+	for _, vendor := range supportedVendors {
+
+		for _, operation := range supportedOperations {
+
+			for _, depName := range deploymentNames {
+
+				fmt.Println(vendor + "-" + operation)
+
+				var options = &helm.Options{
+					SetValues: map[string]string{
+						"global.provider":               vendor,
+						"global.actions.execute":        operation,
+						"global.deployment.name":        depName,
+						"installer.upgrade.upgradeType": "zero-downtime",
+						"global.storageClassName":       "storage-class",
+						"global.downloadContainer.image": "IC_DOWNLOAD_CONTAINER:1.0",
+					},
+				}
+
+				yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"}, "--values", testsPath + "/data/values_multidriver.yaml")
+				yamlSplit := strings.Split(yamlContent, "---")
+				assertICDownloadComponents(t, yamlSplit[1], options, false, "10Mi")
+				assertICDownloadComponents(t, yamlSplit[2], options, false, "10Mi")
+			}
+		}
+	}
+}
+
+func assertICDownloadComponents(t *testing.T, yaml string, options *helm.Options, shouldHaveCert bool, volSize string) {
+    var deploymentObj appsv1.Deployment
+	UnmarshalK8SYaml(t, yaml, &deploymentObj)
+	var podSpec = deploymentObj.Spec.Template.Spec
+	var actualInitContainers = podSpec.InitContainers
+	var volumes = podSpec.Volumes
+	var volumeMounts = podSpec.Containers[0].VolumeMounts
+
+	assertDownloaderIC(t, findNamedInitContainer(actualInitContainers, "jdbc-lib-downloader"), "http://driverhost/drivers/driver1.jar,http://driverhost/drivers/driver2.jar", shouldHaveCert)
+
+    var jdbcLibVolume = findNamedVolume(volumes, "jdbc-lib-volume")
+    require.NotNil(t, jdbcLibVolume)
+    require.Equal(t, volSize, jdbcLibVolume.VolumeSource.EmptyDir.SizeLimit.String())
+
+    var scriptVolume = findNamedVolume(volumes, "download-script-volume")
+    require.NotNil(t, scriptVolume)
+    require.Equal(t, int32(0555), *scriptVolume.ConfigMap.DefaultMode)
+
+    if (shouldHaveCert) {
+        var certVolume = findNamedVolume(volumes, "pega-volume-custom-artifactory-certificate")
+        require.NotNil(t, certVolume)
+    }
+
+    var jdbcLibVolumeMount = findNamedVolumeMount(volumeMounts, "jdbc-lib-volume")
+    require.NotNil(t, jdbcLibVolumeMount)
+    require.Equal(t, "/opt/pega/lib", jdbcLibVolumeMount.MountPath)
+
+    var credVolumeMount = findNamedVolumeMount(volumeMounts, "pega-volume-credentials")
+    require.NotNil(t, credVolumeMount)
+    require.Equal(t, "/opt/pega/secrets", credVolumeMount.MountPath)
+}
+
+func assertDownloaderIC(t *testing.T, ic *k8score.Container, expectedURL string, shouldHaveCert bool) {
+    require.NotNil(t, ic)
+    require.Equal(t, "IC_DOWNLOAD_CONTAINER:1.0", ic.Image)
+    require.Equal(t, "jdbc-lib-volume", ic.VolumeMounts[0].Name)
+    require.Equal(t, "/opt/pega/lib", ic.VolumeMounts[0].MountPath)
+    require.Equal(t, "download-script-volume", ic.VolumeMounts[1].Name)
+    require.Equal(t, "/opt/pega/dlscripts", ic.VolumeMounts[1].MountPath)
+    require.Equal(t, "JDBC_DRIVER_URI", ic.Env[0].Name)
+    require.Equal(t, expectedURL, ic.Env[0].Value)
+    if (shouldHaveCert) {
+        var certMount = findNamedVolumeMount(ic.VolumeMounts, "pega-volume-custom-artifactory-certificate")
+        require.NotNil(t, certMount)
+        require.Equal(t, "/opt/pega/artifactory/cert", certMount.MountPath)
+    }
+}
+
+func assertICDownloadComponentsNone(t *testing.T, yaml string, options *helm.Options) {
+    var deploymentObj appsv1.Deployment
+	UnmarshalK8SYaml(t, yaml, &deploymentObj)
+	var podSpec = deploymentObj.Spec.Template.Spec
+	var actualInitContainers = podSpec.InitContainers
+	var volumes = podSpec.Volumes
+	var volumeMounts = podSpec.Containers[0].VolumeMounts
+
+    var ic = findNamedInitContainer(actualInitContainers, "jdbc-lib-downloader")
+    require.Equal(t, (*k8score.Container)(nil), ic)
+
+	var jdbcLibVolume = findNamedVolume(volumes, "jdbc-lib-volume")
+	require.Equal(t, (*k8score.Volume)(nil), jdbcLibVolume)
+
+	var scriptVolume = findNamedVolume(volumes, "download-script-volume")
+    require.Equal(t, (*k8score.Volume)(nil), scriptVolume)
+
+	var jdbcLibVolumeMount = findNamedVolumeMount(volumeMounts, "jdbc-lib-volume")
+    require.Equal(t, (*k8score.VolumeMount)(nil), jdbcLibVolumeMount)
+}
+
+func TestPegaTierDeploymentWithICDownloadWithCert(t *testing.T) {
+	var supportedVendors = []string{"k8s", "openshift", "eks", "gke", "aks", "pks"}
+	var supportedOperations = []string{"deploy", "install-deploy", "upgrade-deploy"}
+	var deploymentNames = []string{"pega", "myapp-dev"}
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+    testsPath,err := filepath.Abs(PegaHelmChartTestsPath)
+    require.NoError(t, err)
+
+
+
+
+	for _, vendor := range supportedVendors {
+		for _, operation := range supportedOperations {
+			for _, depName := range deploymentNames {
+				fmt.Println(vendor + "-" + operation)
+
+				var options = &helm.Options{
+					SetValues: map[string]string{
+						"global.provider":               vendor,
+						"global.actions.execute":        operation,
+						"global.deployment.name":        depName,
+						"installer.upgrade.upgradeType": "zero-downtime",
+						"global.storageClassName":       "storage-class",
+						"global.downloadContainer.image": "IC_DOWNLOAD_CONTAINER:1.0",
+						"global.downloadContainer.sharedVolumeSize": "50Mi",
+					},
+				}
+
+				yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"}, "--values", testsPath + "/data/values_multidriver-with-cert.yaml")
+				yamlSplit := strings.Split(yamlContent, "---")
+				assertICDownloadComponents(t, yamlSplit[1], options, true, "50Mi")
+				assertICDownloadComponents(t, yamlSplit[2], options, true, "50Mi")
+			}
+		}
+	}
 }

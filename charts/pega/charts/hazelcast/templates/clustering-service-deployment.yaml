@@ -4,6 +4,10 @@ apiVersion: apps/v1
 metadata:
   name: {{ template "clusteringServiceName" . }}
   namespace: {{ .Release.Namespace }}
+{{- with include "hazelcastStatefulSetAnnotations" . }}
+  annotations:
+{{- . | trim | nindent 4 }}
+{{- end }}
 spec:
   selector:
     matchLabels:
@@ -21,6 +25,9 @@ spec:
       annotations:
 {{- include "generatedClusteringServicePodAnnotations" . | indent 8 }}
     spec:
+{{- with include "pegaWorkloadServiceAccountSpec" (dict "root" . "override" .Values.serviceAccountName) }}
+{{- . | nindent 6 }}
+{{- end }}
       terminationGracePeriodSeconds: {{ .Values.server.graceful_shutdown_max_wait_seconds }}
 {{- if .Values.securityContext }}
       securityContext:
@@ -37,9 +44,17 @@ spec:
           mountPath: "/opt/hazelcast/logs"
         - name: {{ template "hazelcastVolumeCredentials" }}
           mountPath: "/opt/hazelcast/secrets"
+      {{- if (eq (include "isEncryptionEnabled" .) "true") }}
+        - name: hz-encryption-secrets
+          mountPath: "/opt/hazelcast/certs"
+      {{- end }}
         envFrom:
         - configMapRef:
             name: {{ template "clusteringServiceEnvironmentConfig" }}
+{{- if .Values.containerSecurityContext }}
+        securityContext:
+{{ toYaml .Values.containerSecurityContext | indent 10 }}
+{{-  end }}
         resources:
           requests:
             cpu: "{{ .Values.resources.requests.cpu }}"
@@ -57,13 +72,21 @@ spec:
           periodSeconds: 10
           httpGet:
             path: /hazelcast/health/ready
+         {{- if (eq (include "isEncryptionEnabled" .) "true") }}
+            port: 8080
+         {{- else }}
             port: 5701
+         {{- end }}
         livenessProbe:
           initialDelaySeconds: 30
           periodSeconds: 10
           httpGet:
             path: /hazelcast/health/ready
+        {{- if (eq (include "isEncryptionEnabled" .) "true") }}
+            port: 8080
+        {{- else }}
             port: 5701
+        {{- end }}
       restartPolicy: Always
       volumes:
       # Volume used to mount logs folder
@@ -71,6 +94,12 @@ spec:
         emptyDir: {}
       # Volume used to mount secret files.
       {{- include "hazelcastVolumeTemplate" . | indent 6 }}
+  {{- if (eq (include "isEncryptionEnabled" .) "true") }}
+      - name: hz-encryption-secrets
+        secret:
+          defaultMode: 444
+          secretName: hz-encryption-secrets
+  {{- end }}
       imagePullSecrets:
 {{- include "imagePullSecrets" . | indent 6 }}
 {{- include "podAffinity" .Values | indent 6 }}
