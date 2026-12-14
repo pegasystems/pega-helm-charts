@@ -652,3 +652,30 @@ func TestPegaTierDeploymentWithICDownloadWithCert(t *testing.T) {
 		}
 	}
 }
+func TestPegaTierDeploymentOmitsEmptyInitContainers(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	options := &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":                 "k8s",
+			"global.actions.execute":          "deploy",
+			"pegasearch.externalSearchService": "true",
+			"dds.externalNodes":               "cassandra-host",
+			"cassandra.enabled":               "false",
+			"global.tier[0].name":             "web",
+			"global.tier[0].nodeType":         "WebUser",
+		},
+	}
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	require.NotContains(t, yamlContent, "initContainers:")
+
+	options.SetValues["global.tier[0].custom.initContainers[0].name"] = "custom-init"
+	options.SetValues["global.tier[0].custom.initContainers[0].image"] = "busybox"
+	yamlContent = RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	require.Contains(t, yamlContent, "initContainers:")
+	var deployment appsv1.Deployment
+	UnmarshalK8SYaml(t, strings.Split(yamlContent, "---")[1], &deployment)
+	require.Len(t, deployment.Spec.Template.Spec.InitContainers, 1)
+	require.Equal(t, "custom-init", deployment.Spec.Template.Spec.InitContainers[0].Name)
+}

@@ -92,16 +92,20 @@ spec:
 {{- include "pegaCustomArtifactoryCertificateTemplate" .root | indent 6 }}
 {{- end }}
 {{- end }}
-      initContainers:
 {{- $credVolumeName := include "pegaInstallerCredentialsVolume" .root }}
 {{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
-{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
-{{- include "kit-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
+{{- $initContainers := include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
+{{- $initContainers = print $initContainers (include "kit-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6) }}
 {{- range $i, $val := .initContainers }}
-{{ include $val $.root | indent 6 }}
+{{- $initContainers = print $initContainers "\n" (include $val $.root | indent 6) }}
 {{- end }}
 {{- if .root.Values.customInitContainers }}
-{{ toYaml .root.Values.customInitContainers | indent 6 }}
+{{- $initContainers = print $initContainers "\n" (toYaml .root.Values.customInitContainers | indent 6) }}
+{{- end }}
+{{- /* Omit the initContainers key entirely when there are no init containers (#974) */}}
+{{- if trim $initContainers }}
+      initContainers:
+{{- $initContainers }}
 {{- end }}
 
 {{- if .root.Values.nodeSelector }}

@@ -115,18 +115,21 @@ spec:
 {{ toYaml .custom.volumes | indent 6 }}
 {{- end }}
 {{- end }}
-      initContainers:
 {{- $credVolumeName := include "pegaVolumeCredentials" .root }}
 {{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
-{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
+{{- $initContainers := include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
 {{- range $i, $val := .initContainers }}
-{{ include $val $.root | indent 6 }}
+{{- $initContainers = print $initContainers "\n" (include $val $.root | indent 6) }}
 {{- end }}
 {{- if .custom }}
 {{- if .custom.initContainers }}
-        # Additional custom init containers
-{{ toYaml .custom.initContainers | indent 6 }}
+{{- $initContainers = print $initContainers "\n        # Additional custom init containers\n" (toYaml .custom.initContainers | indent 6) }}
 {{- end }}
+{{- end }}
+{{- /* Omit the initContainers key entirely when there are no init containers (#974) */}}
+{{- if trim $initContainers }}
+      initContainers:
+{{- $initContainers }}
 {{- end }}
 {{- if .node.nodeSelector }}
       nodeSelector:
