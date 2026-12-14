@@ -4,6 +4,10 @@ apiVersion: apps/v1
 metadata:
   name: {{ template "hazelcastName" . }}
   namespace: {{ .Release.Namespace }}
+{{- with include "hazelcastStatefulSetAnnotations" . }}
+  annotations:
+{{- . | trim | nindent 4 }}
+{{- end }}
 spec:
   selector:
     matchLabels:
@@ -21,6 +25,9 @@ spec:
       annotations:
 {{- include "generatedHazelcastServicePodAnnotations" . | indent 8 }}
     spec:
+{{- with include "pegaWorkloadServiceAccountSpec" (dict "root" . "override" .Values.serviceAccountName) }}
+{{- . | nindent 6 }}
+{{- end }}
       terminationGracePeriodSeconds: {{ .Values.server.graceful_shutdown_max_wait_seconds }}
       containers:
       - name: hazelcast

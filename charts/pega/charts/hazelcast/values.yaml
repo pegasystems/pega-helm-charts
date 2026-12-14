@@ -10,6 +10,8 @@ enabled: true
 # Setting below to true will deploy the Pega Platform in client-server Hazelcast model for version 8.8 and later.
 # Note: Make sure to set this value as "false" in case of Pega platform version before "8.8". If not set this will fail the installation.
 clusteringServiceEnabled: false
+# Optional per-component override. When empty, global.serviceAccount is used.
+serviceAccountName: ""
 # Set to true to enforce SSL communication between the Clustering Service and Pega Platform.
 encryption:
   enabled: false
@@ -26,6 +28,11 @@ migration:
 username: ""
 # password to be used in client-server Hazelcast model for authentication.
 password: ""
+
+# Annotations added to the Clustering Service and Hazelcast StatefulSet metadata.
+# Values are always rendered as quoted strings and evaluated with `tpl`, so they can reference other values.
+# Set a key to null in an override values file to remove it.
+statefulsetAnnotations: {}
 
 # Memory and CPU settings for HZ service
 resources:

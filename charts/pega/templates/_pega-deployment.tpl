@@ -5,6 +5,7 @@
 {{- $livenessProbeInitialDelaySeconds := $livenessProbe.initialDelaySeconds | default 200 }}
 {{- $livenessProbeFailureThreshold := $livenessProbe.failureThreshold | default 3 }}
 {{- $livenessProbePeriodSeconds := $livenessProbe.periodSeconds | default 30 }}
+{{- $readinessProbePeriodSeconds := $readinessProbe.periodSeconds | default 10 }}
 {{- $readinessProbeInitialDelaySeconds := $readinessProbe.initialDelaySeconds | default 30 }}
 {{- if (semverCompare ">= 1.18.0-0" (trimPrefix "v" .root.Capabilities.KubeVersion.GitVersion)) }}
   {{- $useStartupProbe = true }}
@@ -73,14 +74,12 @@ spec:
 
     spec:
 {{- include "generatedDNSConfigAnnotations" .root | indent 6 }}
-{{- if .custom }}
-{{- if .custom.serviceAccountName }}
-      serviceAccountName: {{ .custom.serviceAccountName }}
+{{- with include "pegaWorkloadServiceAccountSpec" (dict "root" .root "override" (.custom).serviceAccountName) }}
+{{- . | nindent 6 }}
 {{- end }}
-{{- if .custom.hostAliases }}
+{{- with (.custom).hostAliases }}
       hostAliases:
-{{ toYaml .custom.hostAliases | indent 6 }}
-{{- end }}
+{{- toYaml . | nindent 6 }}
 {{- end }}
       volumes:
       # Volume used to mount config files.
@@ -193,6 +192,10 @@ spec:
 {{- end }}
         - name: NODE_TYPE
           value: {{ .nodeType }}
+        - name: PEGA_READINESS_PROBE_PERIOD_SECONDS
+          value: {{ $readinessProbePeriodSeconds | quote }}
+        - name: PEGA_LIVENESS_PROBE_PERIOD_SECONDS
+          value: {{ $livenessProbePeriodSeconds | quote }}
         - name: PEGA_APP_CONTEXT_PATH
           value: {{ template "pega.applicationContextPath" . }}
         - name: POD_NAME
@@ -242,6 +245,11 @@ spec:
 {{- else }}
   {{- fail "pegasearch.srsAuth.authType must be either private_key_jwt or client_secret_basic." }}
 {{- end }}
+{{- else if (.root.Values.autopilot.autopilotAuth).enabled }}
+        - name: SERV_AUTH_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+{{- include "autopilotAuthEnvSecretFrom"  .root | indent 14 }}
 {{- end }}
         envFrom:
         - configMapRef:
@@ -330,7 +338,7 @@ spec:
         # LivenessProbe: indicates whether the container is live, i.e. running.
         livenessProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "liveness") | quote }}
             port: {{ $livenessProbe.port | default 8080 }}
             scheme: HTTP
           initialDelaySeconds: {{ $livenessProbeInitialDelaySeconds }}
@@ -341,12 +349,12 @@ spec:
         # ReadinessProbe: indicates whether the container is ready to service requests.
         readinessProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
-            port: {{ $readinessProbe.port | default 8080 }}
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "readiness") | quote }}
+            port: {{ $readinessProbe.port | default (ternary 8081 8080 (eq ((.root.Values.global.probes).profile | default "standard") "dedicated")) }}
             scheme: HTTP
           initialDelaySeconds: {{ $readinessProbeInitialDelaySeconds }}
           timeoutSeconds: {{ $readinessProbe.timeoutSeconds | default 10 }}
-          periodSeconds: {{ $readinessProbe.periodSeconds | default 10 }}
+          periodSeconds: {{ $readinessProbePeriodSeconds }}
           successThreshold: {{ $readinessProbe.successThreshold | default 1 }}
           failureThreshold: {{ $readinessProbe.failureThreshold | default 3 }}
         # StartupProbe: indicates whether the container has completed its startup process, and delays the LivenessProbe
@@ -354,7 +362,7 @@ spec:
         {{- $startupProbe := .node.startupProbe }}
         startupProbe:
           httpGet:
-            path: "/{{ template "pega.applicationContextPath" . }}/PRRestService/monitor/pingService/ping"
+            path: {{ include "pega.probePath" (dict "root" .root "node" .node "probeType" "startup") | quote }}
             port: {{ $startupProbe.port | default 8080 }}
             scheme: HTTP
           initialDelaySeconds: {{ $startupProbe.initialDelaySeconds | default 10 }}

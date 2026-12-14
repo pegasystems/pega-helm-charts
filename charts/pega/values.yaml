@@ -1,7 +1,33 @@
 ---
+networkPolicy:
+  # Enable NetworkPolicy resources for this release.
+  enabled: false
+  # Egress rules for the database; required when enabled.
+  database: []
+
+  # Egress rules for Kafka; required when stream.enabled is true.
+  kafka: []
+
+  # Additional NetworkPolicy specs. Each entry requires a unique name and podSelector.
+  customPolicies: []
+
 global:
   # This values.yaml file is an example.  For more information about
   # each configuration option, see the project readme.
+
+  # Shared ServiceAccount for tiers, Hazelcast, Clustering Service, Search, Constellation and,
+  # unless installer.serviceAccount is enabled, installer jobs. tier[].custom.serviceAccountName
+  # and <component>.serviceAccountName take precedence.
+  serviceAccount:
+    enabled: false
+    # Create the account; otherwise name must refer to an existing account.
+    create: false
+    # Defaults to <deploymentName>-serviceaccount.
+    name: ""
+    annotations: {}
+    labels: {}
+    # Only applied when create is true. Keep true for install-deploy, upgrade and upgrade-deploy (k8s-wait-for).
+    automountServiceAccountToken: true
 
   # Enter your Kubernetes provider.
   provider: "YOUR_KUBERNETES_PROVIDER"
@@ -17,6 +43,14 @@ global:
   actions:
     execute: "deploy"
 
+  # Health probe endpoint profile applied to the liveness, readiness and startup probes of all tiers.
+  # standard: uses the existing probe API.
+  # dedicated: uses more specific health check APIs: /<context>/PRRestService/monitor/pingService/liveness, /readiness and /startup
+  # IMPORTANT: 'dedicated' is supported only on Pega Platform 27.1.0 and later. Using it with an earlier
+  # version will cause the deployment to fail (the probes will fail and the pods will not become ready).
+  probes:
+    profile: "standard"
+
   # Add custom certificates to be mounted to container
   # to support custom certificates as plain text (less secure), pass them directly using the certificates parameter;
   # to support multiple custom certificates as external secrets, specify each of your external secrets
@@ -27,6 +61,11 @@ global:
   # Add krb5.conf file content here.
   # Feature is used for Decisioning data flows to fetch data from Kafka or HBase streams
   kerberos: {}
+
+  # Logging configuration
+  logging:
+    # Set to true to include correlationId in log4j2 log patterns for distributed tracing correlation
+    correlationIdEnabled: false
 
   # Set to true to comply with NIST SP 800-53 and NIST SP 800-131.
   # Starting in Pega Platform version '25, highlySecureCryptoModeEnabled has been deprecated in favor of global.fips140_3Mode.
@@ -509,13 +548,15 @@ dds:
 # These search nodes will be deployed regardless of the Elasticsearch configuration above.
 pegasearch:
   image: "pegasystems/search"
+  # Existing ServiceAccount for Search pods; takes precedence over global.serviceAccount.
+  serviceAccountName: ""
   memLimit: "3Gi"
   replicas: 1
 
   # Set externalSearchService to true to use the Search and Reporting Service.
   # Refer to the README document to configure SRS as a search functionality provider under this section.
   externalSearchService: false
-  externalURL:
+  externalURL: ""
   srsAuth:
     enabled: false
     url: ""
@@ -546,12 +587,65 @@ pegasearch:
     # Enter the external secret name below.
     external_secret_name: ""
 
+# Autopilot Service settings.
+# Configure OAuth authentication between Pega Platform and the Autopilot Service
+# in client-managed cloud or on-premises deployments.
+# In Pega Platform, you can also configure the Autopilot Service URL separately by using a Dynamic System Setting (DSS).
+autopilot:
+  autopilotAuth:
+    # Set enabled to true to enable OAuth authentication between Pega Platform and the Autopilot Service.
+    enabled: false
+    # URL of the OAuth service endpoint to get the token for the Autopilot Service.
+    url: ""
+    # Client ID used in the OAuth service.
+    clientId: ""
+    # Authentication type: only "private_key_jwt" is supported.
+    authType: "private_key_jwt"
+    # OAuth private PKCS8 key (Base64-encoded) used to get an authorization token.
+    # Required when external_secret_name is not set.
+    privateKey: ""
+    # Algorithm used to generate the private key. Allowed values: RS256, RS384, RS512, ES256, ES384, ES512.
+    privateKeyAlgorithm: ""
+    # OAuth scopes to request from the identity provider. Leave empty unless your identity provider requires scopes.
+    scopes: ""
+    # Name of an existing Kubernetes Secret that contains the private key.
+    # When set, the chart does not create a new Secret and ignores the privateKey value above.
+    # The Secret must contain the key "AUTOPILOT_OAUTH_PRIVATE_KEY".
+    external_secret_name: ""
+
 # Pega Installer settings.
 installer:
   image: "YOUR_INSTALLER_IMAGE:TAG"
   # Set the initial administrator@pega.com password for your installation.  This will need to be changed at first login.
   # The adminPassword value cannot start with "@".
   adminPassword: "ADMIN_PASSWORD"
+  # Existing ServiceAccount for installer jobs; takes precedence over installer.serviceAccount.
+  serviceAccountName: ""
+  # Installer-specific ServiceAccount; when disabled, installer jobs use global.serviceAccount.
+  serviceAccount:
+    enabled: false
+    create: false
+    # Defaults to <deploymentName>-installer-serviceaccount.
+    name: ""
+    annotations: {}
+    labels: {}
+    # Only applied when create is true. Keep true for install-deploy, upgrade and upgrade-deploy (k8s-wait-for).
+    automountServiceAccountToken: true
+  # Pega distribution kit settings. Only required when installer.image does not already contain a kit (for example, pega-installer-ready).
+  distributionKit:
+    # URL to download the distribution kit zip file from.
+    url: ""
+    # Specify an image to use as an init container to download the distribution kit from distributionKit.url.
+    # If not specified, the installer container downloads the kit itself at startup instead.
+    downloadContainer:
+      image: ""
+      imagePullPolicy: "IfNotPresent"
+      # Size of the volume shared between the init container and the installer container to hold the downloaded kit.
+      sharedVolumeSize: "5Gi"
+  # A manually managed Persistent Volume Claim for mounting the distribution kit. You must create this PVC manually before you bind the volume.
+  # This is an alternative to distributionKit.url. If both are specified, distributionKit.url takes precedence.
+  # Only the distribution kit zip file is expected inside the volume.
+  distributionKitVolumeClaimName: ""
   # Specifies the system name. Default name is "pega".
   systemName: "pega"
   # Sets the system's production level during installation.
@@ -588,6 +682,8 @@ hazelcast:
   image: "YOUR_HAZELCAST_IMAGE:TAG"
   # Hazelcast docker image for platform version 8.8 and later
   clusteringServiceImage: "YOUR_CLUSTERING_SERVICE_IMAGE:TAG"
+  # Existing ServiceAccount for Hazelcast and Clustering Service pods; takes precedence over global.serviceAccount.
+  serviceAccountName: ""
 
   # Setting below to true will deploy Pega Platform using a client-server Hazelcast model for version 8.6 through 8.7.x.
   # Note: Make sure to set this value as "false" in case of Pega Platform version before "8.6". If not set this will fail the installation.
@@ -618,6 +714,10 @@ hazelcast:
   # HZ_CS_AUTH_USERNAME for username and HZ_CS_AUTH_PASSWORD for password.
   # Enter the external secret for these credentials below.
   external_secret_name: ""
+
+  # Annotations added to the Clustering Service and Hazelcast StatefulSet metadata.
+  # Values are rendered as quoted strings and evaluated with `tpl`, so they can reference other values.
+  statefulsetAnnotations: {}
 
   # Apply securityContext to clustering service pods. Example:
   # securityContext:

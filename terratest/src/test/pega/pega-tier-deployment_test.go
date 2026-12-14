@@ -254,6 +254,30 @@ func TestPegaTierDeploymentWithoutHPA(t *testing.T) {
 	}
 }
 
+func TestPegaTierDeploymentWithNullOrMissingHPA(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var options = &helm.Options{
+		ValuesFiles: []string{"data/values-hpa-missing.yaml"},
+		SetValues: map[string]string{
+			"global.provider":         "k8s",
+			"global.actions.execute":  "deploy",
+			"global.storageClassName": "storage-class",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	deployments := strings.Split(yamlContent, "---")[1:]
+	require.NotEmpty(t, deployments)
+
+	for _, value := range deployments {
+		var deploymentObj appsv1.Deployment
+		UnmarshalK8SYaml(t, value, &deploymentObj)
+		require.NotNil(t, deploymentObj.Spec.Replicas, "Replicas should be set when hpa is null or missing.")
+	}
+}
+
 /*func assertStream(t *testing.T, streamYaml string, options *helm.Options) {
 	var statefulsetObj appsv1beta2.StatefulSet
 	UnmarshalK8SYaml(t, streamYaml, &statefulsetObj)
@@ -344,6 +368,12 @@ func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeplo
 	var envIndex int32 = 0
 	require.Equal(t, "NODE_TYPE", pod.Containers[0].Env[envIndex].Name)
 	require.Equal(t, expectedSpec.nodeType, pod.Containers[0].Env[envIndex].Value)
+	envIndex++
+	require.Equal(t, "PEGA_READINESS_PROBE_PERIOD_SECONDS", pod.Containers[0].Env[envIndex].Name)
+	require.Equal(t, "10", pod.Containers[0].Env[envIndex].Value)
+	envIndex++
+	require.Equal(t, "PEGA_LIVENESS_PROBE_PERIOD_SECONDS", pod.Containers[0].Env[envIndex].Name)
+	require.Equal(t, "30", pod.Containers[0].Env[envIndex].Value)
 	envIndex++
 	require.Equal(t, "PEGA_APP_CONTEXT_PATH", pod.Containers[0].Env[envIndex].Name)
 	require.Equal(t, "prweb", pod.Containers[0].Env[envIndex].Value)
