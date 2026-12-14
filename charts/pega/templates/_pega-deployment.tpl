@@ -42,7 +42,7 @@ metadata:
 spec:
 {{ include "pega.deployment.replicas" (dict "node" .node) | indent 2 }}
 {{- if (eq .kind "Deployment") }}
-  progressDeadlineSeconds: 2147483647
+  progressDeadlineSeconds: {{ .node.progressDeadlineSeconds | default 2147483647 | int }}
 {{- end }}
   selector:
     matchLabels:
