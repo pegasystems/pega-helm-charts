@@ -77,6 +77,10 @@ spec:
 {{- with include "pegaWorkloadServiceAccountSpec" (dict "root" .root "override" (.custom).serviceAccountName) }}
 {{- . | nindent 6 }}
 {{- end }}
+{{- with (.custom).hostAliases }}
+      hostAliases:
+{{- toYaml . | nindent 6 }}
+{{- end }}
       volumes:
       # Volume used to mount config files.
       - name: {{ template "pegaVolumeConfig" }}
