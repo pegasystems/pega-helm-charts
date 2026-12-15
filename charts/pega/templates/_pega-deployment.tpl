@@ -42,7 +42,7 @@ metadata:
 spec:
 {{ include "pega.deployment.replicas" (dict "node" .node) | indent 2 }}
 {{- if (eq .kind "Deployment") }}
-  progressDeadlineSeconds: 2147483647
+  progressDeadlineSeconds: {{ .node.progressDeadlineSeconds | default 2147483647 | int }}
 {{- end }}
   selector:
     matchLabels:
@@ -76,6 +76,10 @@ spec:
 {{- include "generatedDNSConfigAnnotations" .root | indent 6 }}
 {{- with include "pegaWorkloadServiceAccountSpec" (dict "root" .root "override" (.custom).serviceAccountName) }}
 {{- . | nindent 6 }}
+{{- end }}
+{{- with (.custom).hostAliases }}
+      hostAliases:
+{{- toYaml . | nindent 6 }}
 {{- end }}
       volumes:
       # Volume used to mount config files.
