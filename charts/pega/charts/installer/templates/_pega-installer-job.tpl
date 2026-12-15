@@ -92,16 +92,10 @@ spec:
 {{- include "pegaCustomArtifactoryCertificateTemplate" .root | indent 6 }}
 {{- end }}
 {{- end }}
+{{- $initContainers := include "pegaInstallerInitContainers" . | trim }}
+{{- if $initContainers }}
       initContainers:
-{{- $credVolumeName := include "pegaInstallerCredentialsVolume" .root }}
-{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
-{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
-{{- include "kit-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
-{{- range $i, $val := .initContainers }}
-{{ include $val $.root | indent 6 }}
-{{- end }}
-{{- if .root.Values.customInitContainers }}
-{{ toYaml .root.Values.customInitContainers | indent 6 }}
+{{- $initContainers | nindent 6 }}
 {{- end }}
 
 {{- if .root.Values.nodeSelector }}
@@ -192,3 +186,17 @@ spec:
 {{- include "tolerations" .root.Values | indent 6 }}
 ---
 {{- end -}}
+
+{{- /* Renders the installer job init containers; empty when there are none, so the initContainers key can be omitted (#974) */}}
+{{- define "pegaInstallerInitContainers" }}
+{{- $credVolumeName := include "pegaInstallerCredentialsVolume" .root }}
+{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
+{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) }}
+{{- include "kit-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) }}
+{{- range $i, $val := .initContainers }}
+{{ include $val $.root }}
+{{- end }}
+{{- if .root.Values.customInitContainers }}
+{{ toYaml .root.Values.customInitContainers }}
+{{- end }}
+{{- end }}

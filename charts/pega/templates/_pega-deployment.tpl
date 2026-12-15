@@ -119,18 +119,10 @@ spec:
 {{ toYaml .custom.volumes | indent 6 }}
 {{- end }}
 {{- end }}
+{{- $initContainers := include "pegaDeploymentInitContainers" . | trim }}
+{{- if $initContainers }}
       initContainers:
-{{- $credVolumeName := include "pegaVolumeCredentials" .root }}
-{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
-{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
-{{- range $i, $val := .initContainers }}
-{{ include $val $.root | indent 6 }}
-{{- end }}
-{{- if .custom }}
-{{- if .custom.initContainers }}
-        # Additional custom init containers
-{{ toYaml .custom.initContainers | indent 6 }}
-{{- end }}
+{{- $initContainers | nindent 6 }}
 {{- end }}
 {{- if .node.nodeSelector }}
       nodeSelector:
@@ -405,3 +397,19 @@ spec:
 {{- end }}
 ---
 {{- end -}}
+
+{{- /* Renders the tier deployment init containers; empty when there are none, so the initContainers key can be omitted (#974) */}}
+{{- define "pegaDeploymentInitContainers" }}
+{{- $credVolumeName := include "pegaVolumeCredentials" .root }}
+{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
+{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) }}
+{{- range $i, $val := .initContainers }}
+{{ include $val $.root }}
+{{- end }}
+{{- if .custom }}
+{{- if .custom.initContainers }}
+  # Additional custom init containers
+{{ toYaml .custom.initContainers }}
+{{- end }}
+{{- end }}
+{{- end }}

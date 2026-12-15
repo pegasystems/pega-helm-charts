@@ -594,3 +594,28 @@ func assertJobICDownloadComponents(t *testing.T, yaml string, options *helm.Opti
     require.NotNil(t, installerCredVolumeMount)
     require.Equal(t, "/opt/pega/secrets", installerCredVolumeMount.MountPath)
 }
+func TestPegaInstallerJobOmitsEmptyInitContainers(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	for _, operation := range []string{"install", "upgrade"} {
+		options := &helm.Options{
+			SetValues: map[string]string{
+				"global.provider":               "k8s",
+				"global.actions.execute":        operation,
+				"installer.upgrade.upgradeType": "in-place",
+			},
+		}
+		yamlContent := RenderTemplate(t, options, helmChartPath, []string{"charts/installer/templates/pega-installer-job.yaml"})
+		require.NotContains(t, yamlContent, "initContainers:")
+
+		options.SetValues["installer.customInitContainers[0].name"] = "custom-init"
+		options.SetValues["installer.customInitContainers[0].image"] = "busybox"
+		yamlContent = RenderTemplate(t, options, helmChartPath, []string{"charts/installer/templates/pega-installer-job.yaml"})
+		require.Contains(t, yamlContent, "initContainers:")
+		var job k8sbatch.Job
+		UnmarshalK8SYaml(t, strings.Split(yamlContent, "---")[1], &job)
+		require.Len(t, job.Spec.Template.Spec.InitContainers, 1)
+		require.Equal(t, "custom-init", job.Spec.Template.Spec.InitContainers[0].Name)
+	}
+}
