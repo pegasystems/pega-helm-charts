@@ -42,7 +42,7 @@ metadata:
 spec:
 {{ include "pega.deployment.replicas" (dict "node" .node) | indent 2 }}
 {{- if (eq .kind "Deployment") }}
-  progressDeadlineSeconds: 2147483647
+  progressDeadlineSeconds: {{ .node.progressDeadlineSeconds | default 2147483647 | int }}
 {{- end }}
   selector:
     matchLabels:
@@ -76,6 +76,10 @@ spec:
 {{- include "generatedDNSConfigAnnotations" .root | indent 6 }}
 {{- with include "pegaWorkloadServiceAccountSpec" (dict "root" .root "override" (.custom).serviceAccountName) }}
 {{- . | nindent 6 }}
+{{- end }}
+{{- with (.custom).hostAliases }}
+      hostAliases:
+{{- toYaml . | nindent 6 }}
 {{- end }}
       volumes:
       # Volume used to mount config files.
@@ -115,18 +119,10 @@ spec:
 {{ toYaml .custom.volumes | indent 6 }}
 {{- end }}
 {{- end }}
+{{- $initContainers := include "pegaDeploymentInitContainers" . | trim }}
+{{- if $initContainers }}
       initContainers:
-{{- $credVolumeName := include "pegaVolumeCredentials" .root }}
-{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
-{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) | indent 6 }}
-{{- range $i, $val := .initContainers }}
-{{ include $val $.root | indent 6 }}
-{{- end }}
-{{- if .custom }}
-{{- if .custom.initContainers }}
-        # Additional custom init containers
-{{ toYaml .custom.initContainers | indent 6 }}
-{{- end }}
+{{- $initContainers | nindent 6 }}
 {{- end }}
 {{- if .node.nodeSelector }}
       nodeSelector:
@@ -162,8 +158,10 @@ spec:
         ports:
         - containerPort: 8080
           name: pega-web-port
+{{- if ((.node.service).tls).enabled }}
         - containerPort: 8443
           name: pega-tls-port
+{{- end }}
 {{- if .custom }}
 {{- if .custom.ports }}
         # Additional custom ports
@@ -401,3 +399,19 @@ spec:
 {{- end }}
 ---
 {{- end -}}
+
+{{- /* Renders the tier deployment init containers; empty when there are none, so the initContainers key can be omitted (#974) */}}
+{{- define "pegaDeploymentInitContainers" }}
+{{- $credVolumeName := include "pegaVolumeCredentials" .root }}
+{{- $artifactoryCertVolumeName := include "pegaCustomArtifactoryCertificateTemplate" .root }}
+{{- include "jdbc-downloader-init-container" (merge .root (dict "credVolumeName" $credVolumeName "artifactoryCertVolumeName" $artifactoryCertVolumeName)) }}
+{{- range $i, $val := .initContainers }}
+{{ include $val $.root }}
+{{- end }}
+{{- if .custom }}
+{{- if .custom.initContainers }}
+  # Additional custom init containers
+{{ toYaml .custom.initContainers }}
+{{- end }}
+{{- end }}
+{{- end }}

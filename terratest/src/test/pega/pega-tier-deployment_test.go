@@ -175,6 +175,31 @@ func TestPegaTierDeploymentWithTCPProbe(t *testing.T) {
 
 }
 
+func TestPegaTierDeploymentWithProgressDeadlineSeconds(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	options := &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":                        "k8s",
+			"global.actions.execute":                 "deploy",
+			"global.deployment.name":                 "pega",
+			"global.tier[0].name":                    "web",
+			"global.tier[0].progressDeadlineSeconds": "1800",
+			"global.tier[1].name":                    "batch",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	yamlSplit := strings.Split(yamlContent, "---")
+
+	var webObj, batchObj appsv1.Deployment
+	UnmarshalK8SYaml(t, yamlSplit[1], &webObj)
+	UnmarshalK8SYaml(t, yamlSplit[2], &batchObj)
+	require.Equal(t, int32(1800), *webObj.Spec.ProgressDeadlineSeconds)
+	require.Equal(t, int32(2147483647), *batchObj.Spec.ProgressDeadlineSeconds)
+}
+
 func TestPegaTierDeploymentWithFSGroup(t *testing.T) {
 	var supportedVendors = []string{"k8s", "eks", "gke", "aks", "pks"}
 	customFsGroups := map[string]int64{
@@ -363,8 +388,13 @@ func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeplo
 	require.Equal(t, "pegasystems/pega", pod.Containers[0].Image)
 	require.Equal(t, "pega-web-port", pod.Containers[0].Ports[0].Name)
 	require.Equal(t, int32(8080), pod.Containers[0].Ports[0].ContainerPort)
-	require.Equal(t, "pega-tls-port", pod.Containers[0].Ports[1].Name)
-	require.Equal(t, int32(8443), pod.Containers[0].Ports[1].ContainerPort)
+	tlsEnabled := options.ValuesFiles != nil && expectedSpec.name == getObjName(options, "-web") && options.SetStrValues["service.tls.enabled"] == "true"
+	if tlsEnabled {
+		require.Equal(t, "pega-tls-port", pod.Containers[0].Ports[1].Name)
+		require.Equal(t, int32(8443), pod.Containers[0].Ports[1].ContainerPort)
+	} else {
+		require.Len(t, pod.Containers[0].Ports, 1)
+	}
 	var envIndex int32 = 0
 	require.Equal(t, "NODE_TYPE", pod.Containers[0].Env[envIndex].Name)
 	require.Equal(t, expectedSpec.nodeType, pod.Containers[0].Env[envIndex].Value)
@@ -389,7 +419,7 @@ func VerifyDeployment(t *testing.T, pod *k8score.PodSpec, expectedSpec pegaDeplo
 		require.Equal(t, "COSMOS_SETTINGS", pod.Containers[0].Env[envIndex].Name)
 		require.Equal(t, "Pega-UIEngine/cosmosservicesURI=/c11n", pod.Containers[0].Env[envIndex].Value)
 	}
-	if options.ValuesFiles != nil && expectedSpec.name == getObjName(options, "-web") && options.SetStrValues["service.tls.enabled"] == "true" {
+	if tlsEnabled {
 		envIndex++
 		require.Equal(t, "EXTERNAL_KEYSTORE_NAME", pod.Containers[0].Env[envIndex].Name)
 		require.Equal(t, "EXTERNAL_KEYSTORE_NAME", pod.Containers[0].Env[envIndex].Value)
@@ -651,4 +681,31 @@ func TestPegaTierDeploymentWithICDownloadWithCert(t *testing.T) {
 			}
 		}
 	}
+}
+func TestPegaTierDeploymentOmitsEmptyInitContainers(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	options := &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":                 "k8s",
+			"global.actions.execute":          "deploy",
+			"pegasearch.externalSearchService": "true",
+			"dds.externalNodes":               "cassandra-host",
+			"cassandra.enabled":               "false",
+			"global.tier[0].name":             "web",
+			"global.tier[0].nodeType":         "WebUser",
+		},
+	}
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	require.NotContains(t, yamlContent, "initContainers:")
+
+	options.SetValues["global.tier[0].custom.initContainers[0].name"] = "custom-init"
+	options.SetValues["global.tier[0].custom.initContainers[0].image"] = "busybox"
+	yamlContent = RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	require.Contains(t, yamlContent, "initContainers:")
+	var deployment appsv1.Deployment
+	UnmarshalK8SYaml(t, strings.Split(yamlContent, "---")[1], &deployment)
+	require.Len(t, deployment.Spec.Template.Spec.InitContainers, 1)
+	require.Equal(t, "custom-init", deployment.Spec.Template.Spec.InitContainers[0].Name)
 }

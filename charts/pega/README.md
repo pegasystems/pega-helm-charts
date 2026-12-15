@@ -884,6 +884,18 @@ A `volumeClaimTemplate` may be configured for embedded search or stream tiers to
 
 The `deploymentStrategy` can be used to optionally configure the [strategy](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy) for any tiers deployed as a Kubernetes Deployment. This value will cannot be applied to StatefulSet deployed tiers which use the `volumeClaimTemplate` parameter.
 
+### Progress deadline
+
+The `progressDeadlineSeconds` can be used to optionally configure the [progress deadline](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#progress-deadline-seconds) for any tiers deployed as a Kubernetes Deployment. By default, the chart sets this value to `2147483647`, so Kubernetes never reports a tier rollout as failed. Pega pods can take a long time to start, so a low value can cause Kubernetes to mark a healthy but slow rollout as failed, which tools such as Argo CD or `helm --wait` may report as a failed deployment. Set this value higher than the time your tier needs to start and become ready. This value cannot be applied to StatefulSet deployed tiers which use the `volumeClaimTemplate` parameter.
+
+Example:
+
+```yaml
+tier:
+  - name: my-tier
+    progressDeadlineSeconds: 1800
+```
+
 ### Environment variables
 
 Pega supports a variety of configuration options for cluster-wide and application settings. In cases when you want to pass a specific environment variable into your deployment on a tier-by-tier basis, you specify a custom `env` block for your tier as shown in the example below.
@@ -929,6 +941,23 @@ tier:
         - name: my-volume
           configMap:
             name: my-configmap 
+```
+
+### Custom /etc/hosts entries
+
+You can optionally specify custom entries to add in the /etc/hosts file for your deployment tier by adding `hostAliases`.  For an overview of `hostAliases` and their use, refer to [Adding entries to Pod /etc/hosts with HostAliases](https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/).
+
+Example:
+
+```yaml
+tier:
+  - name: my-tier
+    custom:
+      hostAliases:
+        - ip: "127.0.0.1"
+          hostnames:
+            - "test1.local"
+            - "test2.local"
 ```
 
 ### Sidecar Containers
