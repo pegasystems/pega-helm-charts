@@ -158,8 +158,10 @@ spec:
         ports:
         - containerPort: 8080
           name: pega-web-port
+{{- if ((.node.service).tls).enabled }}
         - containerPort: 8443
           name: pega-tls-port
+{{- end }}
 {{- if .custom }}
 {{- if .custom.ports }}
         # Additional custom ports
