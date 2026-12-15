@@ -175,6 +175,31 @@ func TestPegaTierDeploymentWithTCPProbe(t *testing.T) {
 
 }
 
+func TestPegaTierDeploymentWithProgressDeadlineSeconds(t *testing.T) {
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	options := &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":                        "k8s",
+			"global.actions.execute":                 "deploy",
+			"global.deployment.name":                 "pega",
+			"global.tier[0].name":                    "web",
+			"global.tier[0].progressDeadlineSeconds": "1800",
+			"global.tier[1].name":                    "batch",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"templates/pega-tier-deployment.yaml"})
+	yamlSplit := strings.Split(yamlContent, "---")
+
+	var webObj, batchObj appsv1.Deployment
+	UnmarshalK8SYaml(t, yamlSplit[1], &webObj)
+	UnmarshalK8SYaml(t, yamlSplit[2], &batchObj)
+	require.Equal(t, int32(1800), *webObj.Spec.ProgressDeadlineSeconds)
+	require.Equal(t, int32(2147483647), *batchObj.Spec.ProgressDeadlineSeconds)
+}
+
 func TestPegaTierDeploymentWithFSGroup(t *testing.T) {
 	var supportedVendors = []string{"k8s", "eks", "gke", "aks", "pks"}
 	customFsGroups := map[string]int64{
