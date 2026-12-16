@@ -36,8 +36,23 @@ The service deployment provisions runtime service pods along with a dependency o
             <td>SRS can be used with Pega Infinity 8.6 and later.</td>
         </tr>
         <tr>
+            <td rowspan=2> >= 8.6 </td>
+            <td rowspan=2>1.55.0</td>
+            <td rowspan=1> <b>search-n-reporting-service</b></td>
+            <td>Enabled</td>
+            <td>Elasticsearch 8.10.3, 8.15.1, 8.15.5, 8.18.2, 8.18.3, 8.18.6, 8.19.11, 8.19.18, 8.19.21, 8.19.22 & 9.5.4</td>
+            <td>Elasticsearch 7.x is not supported.<br>As a best practice, use Elasticsearch version 8.19.22 or 9.5.4.</td>
+        </tr>
+        <tr>
+            <td rowspan=1> <b>search-n-reporting-service-os</b></td>
+            <td>Enabled</td>
+            <td><ul><li>Elasticsearch 7.10 on AWS OpenSearch service</li><li>OpenSearch 1.3 </li><li>OpenSearch 2.15</li><li>OpenSearch 2.19</li><li>OpenSearch 3.0</li></ul></td>
+            <td>The image supports all OpenSearch deployment options (cloud or self-managed).
+As a best practice, use OpenSearch 2.19 or 3.0.</td>
+        </tr>
+        <tr>
             <td rowspan=5> >= 8.6 </td>
-            <td rowspan=5>1.53.4</td>
+            <td rowspan=5>1.54.1</td>
             <td rowspan=3> <b>search-n-reporting-service</b></td>
         </tr>
         <tr>
