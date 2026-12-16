@@ -310,6 +310,10 @@ limits:
 
 {{- define "installerDefaultMaxHeapSize" }}-Xmx{{ .Values.installerMaxHeap | default "8g" }}{{- end }}
 
+{{- define "installerLauncherJvmArgs" -}}
+{{- regexFind "-Duser\\.timezone=[^\\s]+" (.Values.customJVMArgs | default "") -}}
+{{- end }}
+
 {{- define "pegaInstallerServiceAccountDefaultName" -}}
 {{- printf "%s-installer-serviceaccount" (include "deploymentName" .) -}}
 {{- end -}}

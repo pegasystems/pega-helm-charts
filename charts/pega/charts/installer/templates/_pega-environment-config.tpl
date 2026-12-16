@@ -52,6 +52,10 @@ data:
   ENABLE_CUSTOM_ARTIFACTORY_SSL_VERIFICATION: {{ .Values.global.customArtifactory.enableSSLVerification | quote }}
   # Custom JVM arguments for the installer
   CUSTOM_JVM_ARGS: {{ .Values.customJVMArgs | quote }}
+{{- $launcherJvmArgs := include "installerLauncherJvmArgs" . }}
+{{- if $launcherJvmArgs }}
+  PEGA_DEPLOY_JVM_OPTS: {{ printf "-Xmx2048m %s" $launcherJvmArgs | quote }}
+{{- end }}
 {{- if .Values.global.fips140_3Mode }}
   FIPS_140_3_MODE: {{ .Values.global.fips140_3Mode | quote }}
 {{- end }}

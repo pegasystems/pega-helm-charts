@@ -62,6 +62,27 @@ func assertInstallerEnvironmentConfigWithCustomJVMArgs(t *testing.T, configYaml 
     UnmarshalK8SYaml(t, configYaml, &installEnvConfigMap)
     installEnvConfigData := installEnvConfigMap.Data
     require.Equal(t, installEnvConfigData["CUSTOM_JVM_ARGS"], "-Da=1")
+    require.NotContains(t, installEnvConfigData, "PEGA_DEPLOY_JVM_OPTS")
+}
+
+func TestPegaInstallEnvironmentConfigTimezoneInLauncherJVMArgs(t *testing.T) {
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var options = &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":         "k8s",
+			"global.actions.execute":  "install",
+			"installer.customJVMArgs": "-Da=1 -Duser.timezone=America/New_York -Db=2",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"charts/installer/templates/pega-install-environment-config.yaml"})
+	var installEnvConfigMap k8score.ConfigMap
+	UnmarshalK8SYaml(t, yamlContent, &installEnvConfigMap)
+	require.Equal(t, "-Da=1 -Duser.timezone=America/New_York -Db=2", installEnvConfigMap.Data["CUSTOM_JVM_ARGS"])
+	require.Equal(t, "-Xmx2048m -Duser.timezone=America/New_York", installEnvConfigMap.Data["PEGA_DEPLOY_JVM_OPTS"])
 }
 
 func TestPegaInstallEnvironmentConfigCustomInstallerHeap(t *testing.T) {

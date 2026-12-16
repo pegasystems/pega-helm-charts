@@ -185,6 +185,27 @@ func assertUpgradeEnvironmentConfigWithCustomJVMArgs(t *testing.T, configYaml st
     UnmarshalK8SYaml(t, configYaml, &envConfigMap)
     envConfigData := envConfigMap.Data
     require.Equal(t, envConfigData["CUSTOM_JVM_ARGS"], "-Da=1")
+    require.NotContains(t, envConfigData, "PEGA_DEPLOY_JVM_OPTS")
+}
+
+func TestPegaUpgradeEnvironmentConfigTimezoneInLauncherJVMArgs(t *testing.T) {
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var options = &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":               "k8s",
+			"global.actions.execute":        "upgrade",
+			"installer.upgrade.upgradeType": "out-of-place",
+			"installer.customJVMArgs":       "-Duser.timezone=America/New_York",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"charts/installer/templates/pega-upgrade-environment-config.yaml"})
+	var envConfigMap k8score.ConfigMap
+	UnmarshalK8SYaml(t, yamlContent, &envConfigMap)
+	require.Equal(t, "-Xmx2048m -Duser.timezone=America/New_York", envConfigMap.Data["PEGA_DEPLOY_JVM_OPTS"])
 }
 
 func TestPegaUpgradeEnvironmentConfigNoICDownload(t *testing.T) {
