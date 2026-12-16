@@ -37,7 +37,7 @@ The service deployment provisions runtime service pods along with a dependency o
         </tr>
         <tr>
             <td rowspan=2> >= 8.6 </td>
-            <td rowspan=2>1.55.0</td>
+            <td rowspan=2>1.55.1</td>
             <td rowspan=1> <b>search-n-reporting-service</b></td>
             <td>Enabled</td>
             <td>Elasticsearch 8.10.3, 8.15.1, 8.15.5, 8.18.2, 8.18.3, 8.18.6, 8.19.11, 8.19.18, 8.19.21, 8.19.22 & 9.5.4</td>
