@@ -62,10 +62,10 @@ func assertInstallerEnvironmentConfigWithCustomJVMArgs(t *testing.T, configYaml 
     UnmarshalK8SYaml(t, configYaml, &installEnvConfigMap)
     installEnvConfigData := installEnvConfigMap.Data
     require.Equal(t, installEnvConfigData["CUSTOM_JVM_ARGS"], "-Da=1")
-    require.NotContains(t, installEnvConfigData, "PEGA_DEPLOY_JVM_OPTS")
+    require.Equal(t, "-Xmx2048m -Da=1", installEnvConfigData["PEGA_DEPLOY_JVM_OPTS"])
 }
 
-func TestPegaInstallEnvironmentConfigTimezoneInLauncherJVMArgs(t *testing.T) {
+func TestPegaInstallEnvironmentConfigLauncherJVMArgsIncludeAllCustomJVMArgs(t *testing.T) {
 
 	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
 	require.NoError(t, err)
@@ -82,7 +82,7 @@ func TestPegaInstallEnvironmentConfigTimezoneInLauncherJVMArgs(t *testing.T) {
 	var installEnvConfigMap k8score.ConfigMap
 	UnmarshalK8SYaml(t, yamlContent, &installEnvConfigMap)
 	require.Equal(t, "-Da=1 -Duser.timezone=America/New_York -Db=2", installEnvConfigMap.Data["CUSTOM_JVM_ARGS"])
-	require.Equal(t, "-Xmx2048m -Duser.timezone=America/New_York", installEnvConfigMap.Data["PEGA_DEPLOY_JVM_OPTS"])
+	require.Equal(t, "-Xmx2048m -Da=1 -Duser.timezone=America/New_York -Db=2", installEnvConfigMap.Data["PEGA_DEPLOY_JVM_OPTS"])
 }
 
 func TestPegaInstallEnvironmentConfigCustomInstallerHeap(t *testing.T) {
@@ -153,6 +153,7 @@ func assertInstallerEnvironmentConfig(t *testing.T, configYaml string, options *
 	require.Equal(t, "", installEnvConfigData["DISTRIBUTION_KIT_URL"])
     require.Equal(t, installEnvConfigData["ENABLE_CUSTOM_ARTIFACTORY_SSL_VERIFICATION"], "true")
     require.Equal(t, installEnvConfigData["CUSTOM_JVM_ARGS"], "")
+    require.Equal(t, installEnvConfigData["PEGA_DEPLOY_JVM_OPTS"], "-Xmx2048m")
 
     assertNoDupesInConfigMap(t, configYaml, &installEnvConfigMap)
 }
