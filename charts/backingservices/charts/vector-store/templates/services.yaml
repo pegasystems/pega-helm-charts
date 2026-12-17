@@ -1,0 +1,19 @@
+{{- if .Values.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vectorStore.name" . }}-service
+  labels:
+    {{- include "vectorStore.labels" . | nindent 4 }}
+    app.kubernetes.io/component: service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ .Values.deployment.name | quote }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: service
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

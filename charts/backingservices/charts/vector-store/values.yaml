@@ -1,0 +1,159 @@
+---
+# Enable the Vector Store deployment as a backing service.
+enabled: false
+
+deployment:
+  name: vector-store
+
+# -------------------------------------------------------------------
+# Docker images
+# -------------------------------------------------------------------
+# Use compatible, release-pinned images from pega-docker.downloads.pega.com
+# or your internal mirror. Do not use :latest or untagged image references.
+docker:
+  # Optional inline registry credentials. When all three fields are set, the chart
+  # creates a dockerconfigjson Secret and attaches it to imagePullSecrets.
+  registry:
+    url: ""
+    username: ""
+    password: ""
+  service:
+    image: ""
+  background:
+    image: ""
+  ingester:
+    image: ""
+  # Existing imagePullSecrets in the target namespace for pulling Docker images.
+  imagePullSecretNames: []
+
+# -------------------------------------------------------------------
+# Isolation configuration
+# -------------------------------------------------------------------
+isolation:
+  # Stable lowercase isolation ID matching the Pega Infinity request path
+  # and, when auth is enabled, the signed token claim (guid or isolationId).
+  id: ""
+  # Requested-capacity metadata (1 to 999999 with MB, GB, or TB unit).
+  maxStorageSize: 1GB
+
+# -------------------------------------------------------------------
+# External PostgreSQL 18 + pgvector 0.8.1 database
+# -------------------------------------------------------------------
+database:
+  host: ""
+  port: 5432
+  name: ""
+  # Existing Kubernetes Secret with keys DB_USR and DB_PWD.
+  credentialsSecret: ""
+  # Optional Kubernetes Secret containing a private PostgreSQL CA certificate.
+  caSecretName: ""
+  caSecretKey: ca.crt
+
+# -------------------------------------------------------------------
+# Inbound JWT authentication (service workload only)
+# -------------------------------------------------------------------
+auth:
+  enabled: true
+  issuer: ""
+  audience: ""
+  jwksEndpoint: ""
+
+# -------------------------------------------------------------------
+# AWS Bedrock Titan V2 embedding provider
+# -------------------------------------------------------------------
+awsRegion: ""
+bedrockModelId: amazon.titan-embed-text-v2:0
+# Existing Kubernetes Secret with keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# and optional AWS_SESSION_TOKEN. Takes precedence over inline aws.* values.
+providerCredentialsSecret: ""
+aws:
+  accessKeyId: ""
+  secretAccessKey: ""
+  sessionToken: ""
+
+# -------------------------------------------------------------------
+# Optional outbound HTTP/HTTPS proxy
+# -------------------------------------------------------------------
+proxy:
+  httpProxy: ""
+  httpsProxy: ""
+  noProxy: ""
+  # Existing Kubernetes Secret with keys HTTPS_PROXY and optional HTTP_PROXY, NO_PROXY.
+  credentialsSecret: ""
+
+# -------------------------------------------------------------------
+# Optional Ingress (routes /v1 and /v2 to the service workload with TLS)
+# -------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+# -------------------------------------------------------------------
+# Runtime, lexical search, probes, and pooling
+# -------------------------------------------------------------------
+startupWaitTimeout: 10m
+httpClientTimeout: 5m
+httpClientMaxRetries: 3
+lexicalIndexingEnabled: true
+lexicalTextSearchConfig: simple
+lexicalMaintenanceIntervalSeconds: 60
+
+startupProbe:
+  periodSeconds: 10
+  failureThreshold: 120
+
+connectionPools:
+  background: 20
+  generic: 10
+  ingestion: 30
+  search: 20
+
+ingestion:
+  workerPoolSize: 5
+  concurrencyPerCollection: 5
+  # Minimum drain budget across supported worker-pool sizes:
+  # 1s scan + ceil(10/1) * 2 * 180s finalize + 180s claim release + 30s overhead.
+  terminationGracePeriodSeconds: 3811
+
+metrics:
+  scrape:
+    enabled: false
+
+# -------------------------------------------------------------------
+# Workloads and scheduling
+# -------------------------------------------------------------------
+components:
+  service:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+  background:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+  ingester:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

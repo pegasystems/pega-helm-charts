@@ -1,0 +1,236 @@
+{{- if .Values.enabled }}
+{{- $root := . -}}
+{{- range $component := list "service" "background" "ingester" }}
+{{- $settings := index $root.Values.components $component }}
+{{- $image := index $root.Values.docker $component "image" }}
+{{- $metricsScrape := false }}
+{{- with $root.Values.metrics }}
+  {{- with .scrape }}
+    {{- $metricsScrape = .enabled }}
+  {{- end }}
+{{- end }}
+{{- if hasSuffix ":latest" $image }}{{ fail "Use release-pinned images, not latest" }}{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vectorStore.name" $root }}-{{ $component }}
+  labels:
+    {{- include "vectorStore.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  replicas: {{ $settings.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $root.Values.deployment.name | quote }}
+      app.kubernetes.io/instance: {{ $root.Release.Name | quote }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels:
+        {{- include "vectorStore.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $component }}
+      {{- if or $metricsScrape (not $root.Values.providerCredentialsSecret) }}
+      annotations:
+        {{- if $metricsScrape }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8082"
+        {{- end }}
+        {{- if not $root.Values.providerCredentialsSecret }}
+        checksum/provider: {{ include (print $root.Template.BasePath "/secrets.yaml") $root | sha256sum }}
+        {{- end }}
+      {{- end }}
+    spec:
+      {{- if eq $component "ingester" }}
+      terminationGracePeriodSeconds: {{ $root.Values.ingestion.terminationGracePeriodSeconds }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- $hasRegistrySecret := and $root.Values.docker.registry (or $root.Values.docker.registry.url $root.Values.docker.registry.username $root.Values.docker.registry.password) }}
+      {{- if or $hasRegistrySecret $root.Values.docker.imagePullSecretNames }}
+      imagePullSecrets:
+        {{- if $hasRegistrySecret }}
+        - name: {{ include "vectorStore.name" $root }}-registry-secret
+        {{- end }}
+        {{- range $root.Values.docker.imagePullSecretNames }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ $image | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: health
+              containerPort: 8082
+            {{- if eq $component "service" }}
+            - name: http
+              containerPort: 8080
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: health
+            periodSeconds: {{ $root.Values.startupProbe.periodSeconds }}
+            failureThreshold: {{ $root.Values.startupProbe.failureThreshold }}
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health/liveness
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources: {{ toYaml $settings.resources | nindent 12 }}
+          env:
+            - name: DEPLOYMENT_PROFILE
+              value: onprem
+            - name: STRICT_SECURITY_MODE
+              value: "true"
+            - name: DEFAULT_EMBEDDING_PROFILE
+              value: amazon-titan-embed-text
+            {{- if or (eq $component "service") (eq $component "background") }}
+            - name: LEXICAL_INDEXING_ENABLED
+              value: {{ $root.Values.lexicalIndexingEnabled | quote }}
+            - name: LEXICAL_TEXT_SEARCH_CONFIG
+              value: {{ $root.Values.lexicalTextSearchConfig | quote }}
+            {{- end }}
+            {{- if eq $component "background" }}
+            - name: LEXICAL_MAINTENANCE_INTERVAL_SECONDS
+              value: {{ $root.Values.lexicalMaintenanceIntervalSeconds | quote }}
+            {{- end }}
+            - name: ONPREM_ISOLATION_ID
+              value: {{ $root.Values.isolation.id | quote }}
+            - name: ONPREM_ISOLATION_MAX_STORAGE_SIZE
+              value: {{ $root.Values.isolation.maxStorageSize | quote }}
+            - name: STARTUP_WAIT_TIMEOUT
+              value: {{ $root.Values.startupWaitTimeout | quote }}
+            - name: DB_HOST
+              value: {{ $root.Values.database.host | quote }}
+            - name: DB_PORT
+              value: {{ $root.Values.database.port | quote }}
+            - name: DB_NAME
+              value: {{ $root.Values.database.name | quote }}
+            - name: DB_USR
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.database.credentialsSecret | quote }}
+                  key: DB_USR
+            - name: DB_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.database.credentialsSecret | quote }}
+                  key: DB_PWD
+            - name: PGSSLMODE
+              value: verify-full
+            - name: MAX_CONNS
+              value: {{ $root.Values.connectionPools.background | quote }}
+            - name: MAX_CONNS_GENERIC
+              value: {{ $root.Values.connectionPools.generic | quote }}
+            - name: MAX_CONNS_INGESTION
+              value: {{ $root.Values.connectionPools.ingestion | quote }}
+            - name: MAX_CONNS_SEARCH
+              value: {{ $root.Values.connectionPools.search | quote }}
+            {{- if $root.Values.database.caSecretName }}
+            - name: PGSSLROOTCERT
+              value: /var/run/vector-store/database-ca/ca.crt
+            {{- end }}
+            {{- if eq $component "service" }}
+            - name: ONPREM_AUTH_ENABLED
+              value: {{ $root.Values.auth.enabled | quote }}
+            - name: ONPREM_AUTH_ISSUER
+              value: {{ $root.Values.auth.issuer | quote }}
+            - name: ONPREM_AUTH_AUDIENCE
+              value: {{ $root.Values.auth.audience | quote }}
+            - name: ONPREM_AUTH_JWKS_ENDPOINT
+              value: {{ $root.Values.auth.jwksEndpoint | quote }}
+            {{- end }}
+            - name: AWS_REGION
+              value: {{ $root.Values.awsRegion | quote }}
+            - name: AWS_DEFAULT_REGION
+              value: {{ $root.Values.awsRegion | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vectorStore.providerSecret" $root | quote }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vectorStore.providerSecret" $root | quote }}
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: AWS_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vectorStore.providerSecret" $root | quote }}
+                  key: AWS_SESSION_TOKEN
+                  optional: true
+            - name: BEDROCK_MODEL_ID
+              value: {{ $root.Values.bedrockModelId | quote }}
+            - name: HTTP_CLIENT_TIMEOUT
+              value: {{ $root.Values.httpClientTimeout | quote }}
+            - name: HTTP_CLIENT_MAX_RETRIES
+              value: {{ $root.Values.httpClientMaxRetries | quote }}
+            {{- if eq $component "ingester" }}
+            - name: INGESTER_WORKER_POOL_SIZE
+              value: {{ $root.Values.ingestion.workerPoolSize | quote }}
+            - name: INGESTER_CONCURRENCY_PER_COLLECTION
+              value: {{ $root.Values.ingestion.concurrencyPerCollection | quote }}
+            {{- end }}
+            {{- if $root.Values.proxy.credentialsSecret }}
+            {{- range $key := list "HTTP_PROXY" "HTTPS_PROXY" "NO_PROXY" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.proxy.credentialsSecret | quote }}
+                  key: {{ $key }}
+                  optional: {{ ne $key "HTTPS_PROXY" }}
+            {{- end }}
+            {{- else }}
+            {{- range $key, $value := dict "HTTP_PROXY" $root.Values.proxy.httpProxy "HTTPS_PROXY" $root.Values.proxy.httpsProxy "NO_PROXY" $root.Values.proxy.noProxy }}
+            {{- if $value }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- if $root.Values.database.caSecretName }}
+          volumeMounts:
+            - name: database-ca
+              mountPath: /var/run/vector-store/database-ca
+              readOnly: true
+      volumes:
+        - name: database-ca
+          secret:
+            secretName: {{ $root.Values.database.caSecretName | quote }}
+            items:
+              - key: {{ $root.Values.database.caSecretKey | quote }}
+                path: ca.crt
+          {{- end }}
+{{- end }}
+{{- end }}

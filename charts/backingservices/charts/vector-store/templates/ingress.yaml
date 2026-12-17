@@ -1,0 +1,38 @@
+{{- if and .Values.enabled .Values.ingress.enabled }}
+{{- if not .Values.auth.enabled }}{{ fail "ingress.enabled requires auth.enabled to be true" }}{{ end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "vectorStore.name" . }}
+  labels:
+    {{- include "vectorStore.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ .Values.ingress.tlsSecretName | quote }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "vectorStore.name" . }}-service
+                port:
+                  name: http
+          - path: /v2
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "vectorStore.name" . }}-service
+                port:
+                  name: http
+{{- end }}
