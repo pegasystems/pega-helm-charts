@@ -1515,6 +1515,58 @@
   {
     "provider": "azure",
     "creator": "openai",
+    "model_name": "GPT-5-Responses",
+    "description": "OpenAI Responses API model",
+    "model_mapping_id": "gpt-5-responses-2025-08-07",
+    "name": "gpt-5",
+    "input_tokens": 400000,
+    "output_tokens": 128000,
+    "type": "chat_completion",
+    "model_id": "gpt-5-responses-2025-08-07",
+    "default_model": false,
+    "version": "2025-08-07",
+    "deprecation_info": {
+      "is_deprecated": false
+    },
+    "supported_capabilities": {
+      "streaming": true,
+      "multimodal": [
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp"
+      ],
+      "functions": true,
+      "parallel_function_calling": true,
+      "json_mode": true,
+      "is_multimodal": true
+    },
+    "parameters": {
+      "max_output_tokens": {
+        "default": null,
+        "description": "Maximum number of tokens to generate",
+        "maximum": 128000,
+        "title": "Max Output Tokens",
+        "type": "integer",
+        "required": false
+      },
+      "parallel_tool_calls": {
+        "default": null,
+        "description": "parallel tool calls",
+        "title": "Parallel Tool Calls",
+        "type": "boolean",
+        "required": false
+      }
+    },
+    "model_label": "GPT-5 Responses",
+    "model_path": [
+      "/openai/v1/responses"
+    ],
+    "lifecycle": "Generally Available"
+  },
+  {
+    "provider": "azure",
+    "creator": "openai",
     "model_name": "GPT-5.1",
     "description": "OpenAI Chat Completions model",
     "model_mapping_id": "gpt-5.1-2025-11-13",
@@ -3198,6 +3250,30 @@
       "/openai/deployments/gpt-5/chat/completions?api-version=2025-01-01-preview"
     ],
     "lifecycle": "Generally Available"
+  },
+  {
+    "provider": "custom",
+    "creator": "oauth-gateway",
+    "model_name": "Chat-Model",
+    "model_label": "OAuth Gateway Example",
+    "name": "gateway/chat-model",
+    "model_mapping_id": "gateway/chat-model",
+    "model_id": "custom/oauth-gateway/Chat-Model/1",
+    "version": "1",
+    "input_tokens": 32768,
+    "output_tokens": 4096,
+    "type": "chat_completion",
+    "model_path": ["/chat/completions"],
+    "deprecation_info": {"is_deprecated": false},
+    "supported_capabilities": {
+      "streaming": true,
+      "multimodal": [],
+      "functions": true,
+      "parallel_function_calling": true,
+      "json_mode": true,
+      "is_multimodal": false
+    },
+    "parameters": {}
   }
 ],
 "default_models": {

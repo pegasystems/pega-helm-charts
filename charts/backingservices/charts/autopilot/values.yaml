@@ -274,10 +274,38 @@ vertex:
 # -------------------------------------------------------------------
 customOpenAI:
   existingSecret: ""   # existing Secret name for API keys (optional)
+  authExistingSecret: "" # existing Secret for OAuth client secrets/private keys (optional)
+  authProfiles: {}
+  # Example OAuth client-credentials profile using private_key_jwt:
+  # authProfiles:
+  #   enterprise:
+  #     type: oauth2
+  #     tokenUrl: "https://idp.example.com/oauth2/token"
+  #     clientId: "autopilot"
+  #     grantType: client_credentials
+  #     clientAuth: private_key_jwt
+  #     privateKeyKey: ENTERPRISE_PRIVATE_KEY_B64
+  #     privateKeyAlgorithm: RS256
+  #     scopes: ["api://llm-gateway/.default"]
+  #     refreshBufferSeconds: 60
+  # Example OAuth password-grant profile. Store all credentials in authExistingSecret:
+  #   service-user:
+  #     type: oauth2
+  #     grantType: password
+  #     tokenUrl: "https://idp.example.com/oauth2/token"
+  #     clientId: "autopilot-service-user"
+  #     clientAuth: client_secret_post
+  #     clientSecretKey: SERVICE_CLIENT_SECRET
+  #     usernameKey: SERVICE_USERNAME
+  #     passwordKey: SERVICE_PASSWORD
+  #     audience: "api://llm-gateway"
+  #     scopes: ["models:invoke"]
+  #     refreshBufferSeconds: 60
   providers: []
   # - creator: openrouter
   #   baseUrl: "https://openrouter.ai/api/v1"
   #   apiKey: ""
+  #   authProfile: enterprise
   # - creator: my-llm-server
   #   baseUrl: "https://llm.internal.company.com"
   #   apiKey: ""
