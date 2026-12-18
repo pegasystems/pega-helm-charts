@@ -1,0 +1,250 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "global": {"type": "object"},
+    "enabled": {"type": "boolean"},
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/name"}
+      }
+    },
+    "docker": {
+      "type": "object",
+      "properties": {
+        "registry": {
+          "type": "object",
+          "properties": {
+            "url": {"type": "string"},
+            "username": {"type": "string"},
+            "password": {"type": "string"}
+          }
+        },
+        "service": {"$ref": "#/definitions/optionalImage"},
+        "background": {"$ref": "#/definitions/optionalImage"},
+        "ingester": {"$ref": "#/definitions/optionalImage"},
+        "imagePullSecretNames": {"type": "array", "items": {"$ref": "#/definitions/secretName"}}
+      }
+    },
+    "isolation": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 36, "pattern": "^([a-z0-9][a-z0-9._-]*)?$"},
+        "maxStorageSize": {"type": "string", "pattern": "^[1-9][0-9]{0,5}(MB|GB|TB)$"}
+      }
+    },
+    "database": {
+      "type": "object",
+      "properties": {
+        "host": {"type": "string", "pattern": "^([^/@\\s\\[\\]]+)?$"},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "name": {"type": "string"},
+        "credentialsSecret": {"$ref": "#/definitions/optionalSecretName"},
+        "caSecretName": {"$ref": "#/definitions/optionalSecretName"},
+        "caSecretKey": {"type": "string", "minLength": 1, "pattern": "^[a-zA-Z0-9._-]+$"}
+      }
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "issuer": {"type": "string", "anyOf": [{"const": ""}, {"$ref": "#/definitions/https"}]},
+        "audience": {"type": "string"},
+        "jwksEndpoint": {"type": "string", "anyOf": [{"const": ""}, {"$ref": "#/definitions/https"}]}
+      }
+    },
+    "awsRegion": {"type": "string", "pattern": "^([a-z]{2}(-[a-z]+)+-[0-9]+)?$"},
+    "bedrockModelId": {"enum": ["amazon.titan-embed-text-v2:0"]},
+    "providerCredentialsSecret": {"$ref": "#/definitions/optionalSecretName"},
+    "aws": {
+      "type": "object",
+      "properties": {
+        "accessKeyId": {"type": "string"},
+        "secretAccessKey": {"type": "string"},
+        "sessionToken": {"type": "string"}
+      }
+    },
+    "proxy": {
+      "type": "object",
+      "properties": {
+        "httpProxy": {"type": "string", "pattern": "^(https?://[^@\\s]+)?$"},
+        "httpsProxy": {"type": "string", "pattern": "^(https?://[^@\\s]+)?$"},
+        "noProxy": {"type": "string"},
+        "credentialsSecret": {"$ref": "#/definitions/optionalSecretName"}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string"},
+        "annotations": {"$ref": "#/definitions/stringMap"},
+        "host": {"type": "string", "pattern": "^[a-z0-9.-]*$"},
+        "tlsSecretName": {"$ref": "#/definitions/optionalSecretName"}
+      }
+    },
+    "startupWaitTimeout": {"$ref": "#/definitions/duration"},
+    "httpClientTimeout": {"$ref": "#/definitions/duration"},
+    "httpClientMaxRetries": {"type": "integer", "minimum": 0},
+    "lexicalIndexingEnabled": {"type": "boolean"},
+    "lexicalTextSearchConfig": {"enum": ["simple", "english"]},
+    "lexicalMaintenanceIntervalSeconds": {"type": "integer", "minimum": 1, "maximum": 9223372036},
+    "startupProbe": {
+      "type": "object",
+      "required": ["periodSeconds", "failureThreshold"],
+      "properties": {
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1}
+      }
+    },
+    "connectionPools": {
+      "type": "object",
+      "required": ["background", "generic", "ingestion", "search"],
+      "properties": {
+        "background": {"type": "integer", "minimum": 2},
+        "generic": {"type": "integer", "minimum": 1},
+        "ingestion": {"type": "integer", "minimum": 1},
+        "search": {"type": "integer", "minimum": 1}
+      }
+    },
+    "ingestion": {
+      "type": "object",
+      "required": ["workerPoolSize", "concurrencyPerCollection", "terminationGracePeriodSeconds"],
+      "properties": {
+        "workerPoolSize": {"type": "integer", "minimum": 1},
+        "concurrencyPerCollection": {"type": "integer", "minimum": 1},
+        "terminationGracePeriodSeconds": {"type": "integer", "minimum": 3811}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "scrape": {
+          "type": "object",
+          "required": ["enabled"],
+          "properties": {"enabled": {"type": "boolean"}}
+        }
+      }
+    },
+    "components": {
+      "type": "object",
+      "required": ["service", "background", "ingester"],
+      "properties": {
+        "service": {"$ref": "#/definitions/component"},
+        "background": {"$ref": "#/definitions/component"},
+        "ingester": {"$ref": "#/definitions/component"}
+      }
+    },
+    "nodeSelector": {"$ref": "#/definitions/stringMap"},
+    "tolerations": {"type": "array", "items": {"type": "object"}},
+    "affinity": {"type": "object"}
+  },
+  "if": {
+    "required": ["enabled"],
+    "properties": {"enabled": {"const": true}}
+  },
+  "then": {
+    "required": ["deployment", "docker", "isolation", "database", "auth", "awsRegion", "components"],
+    "properties": {
+      "deployment": {
+        "required": ["name"]
+      },
+      "docker": {
+        "required": ["service", "background", "ingester"],
+        "properties": {
+          "service": {"$ref": "#/definitions/image"},
+          "background": {"$ref": "#/definitions/image"},
+          "ingester": {"$ref": "#/definitions/image"}
+        }
+      },
+      "isolation": {
+        "required": ["id", "maxStorageSize"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^[a-z0-9][a-z0-9._-]*$"}
+        }
+      },
+      "database": {
+        "required": ["host", "port", "name", "credentialsSecret"],
+        "properties": {
+          "host": {"type": "string", "minLength": 1, "pattern": "^[^/@\\s\\[\\]]+$"},
+          "name": {"type": "string", "minLength": 1},
+          "credentialsSecret": {"$ref": "#/definitions/secretName"}
+        }
+      },
+      "auth": {
+        "required": ["enabled"],
+        "if": {"properties": {"enabled": {"const": true}}},
+        "then": {
+          "required": ["jwksEndpoint"],
+          "properties": {"jwksEndpoint": {"minLength": 1}}
+        }
+      },
+      "awsRegion": {"type": "string", "minLength": 1, "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]+$"},
+      "ingress": {
+        "if": {"properties": {"enabled": {"const": true}}},
+        "then": {
+          "required": ["host", "tlsSecretName"],
+          "properties": {
+            "host": {"minLength": 1},
+            "tlsSecretName": {"minLength": 1}
+          }
+        }
+      }
+    },
+    "anyOf": [
+      {
+        "required": ["providerCredentialsSecret"],
+        "properties": {"providerCredentialsSecret": {"minLength": 1}}
+      },
+      {
+        "required": ["aws"],
+        "properties": {
+          "aws": {
+            "required": ["accessKeyId", "secretAccessKey"],
+            "properties": {
+              "accessKeyId": {"minLength": 1},
+              "secretAccessKey": {"minLength": 1}
+            }
+          }
+        }
+      }
+    ]
+  },
+  "definitions": {
+    "duration": {
+      "type": "string",
+      "pattern": "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|ms|s|m|h))+$",
+      "not": {"pattern": "^([0.]+(ns|us|ms|s|m|h))+$"}
+    },
+    "name": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+    "secretName": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"},
+    "optionalSecretName": {"type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"},
+    "https": {"type": "string", "pattern": "^https://[^/@#\\s]+([/?][^@#\\s]*)?$"},
+    "stringMap": {"type": "object", "additionalProperties": {"type": "string"}},
+    "image": {
+      "type": "object",
+      "required": ["image"],
+      "properties": {
+        "image": {"type": "string", "minLength": 1, "pattern": "^\\S+(@sha256:[a-f0-9]{64}|:[a-zA-Z0-9_][a-zA-Z0-9_.-]*)$"}
+      }
+    },
+    "optionalImage": {
+      "type": "object",
+      "properties": {
+        "image": {"type": "string", "anyOf": [{"const": ""}, {"pattern": "^\\S+(@sha256:[a-f0-9]{64}|:[a-zA-Z0-9_][a-zA-Z0-9_.-]*)$"}]}
+      }
+    },
+    "component": {
+      "type": "object",
+      "required": ["replicas", "resources"],
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 0},
+        "resources": {
+          "type": "object",
+          "properties": {"requests": {"type": "object"}, "limits": {"type": "object"}}
+        }
+      }
+    }
+  }
+}

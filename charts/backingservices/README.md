@@ -7,3 +7,4 @@ The backingservices chart supports deployment of the following services. Each of
 * [Search and Reporting Service](./charts/srs/README.md)
 * [Constellation App Static Content](./charts/constellation/README.md)
 * [Constellation Messaging](./charts/constellation-messaging/README.md)
+* [Vector Store](./charts/vector-store/README.md)
