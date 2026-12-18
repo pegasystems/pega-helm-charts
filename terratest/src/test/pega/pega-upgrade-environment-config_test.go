@@ -151,6 +151,7 @@ func assertUpgradeEnvironmentConfig(t *testing.T, configYaml string, options *he
 	require.Equal(t, upgradeEnvConfigData["ENABLE_CUSTOM_ARTIFACTORY_SSL_VERIFICATION"], "true")
 	require.Equal(t, upgradeEnvConfigData["AUTOMATIC_RESUME_ENABLED"], "false")
 	require.Equal(t, upgradeEnvConfigData["CUSTOM_JVM_ARGS"], "")
+	require.Equal(t, upgradeEnvConfigData["PEGA_DEPLOY_JVM_OPTS"], "-Xmx2048m")
 	require.Equal(t, upgradeEnvConfigData["DEFAULT_MAX_HEAP_SIZE"], "-Xmx8g")
 }
 
@@ -185,6 +186,27 @@ func assertUpgradeEnvironmentConfigWithCustomJVMArgs(t *testing.T, configYaml st
     UnmarshalK8SYaml(t, configYaml, &envConfigMap)
     envConfigData := envConfigMap.Data
     require.Equal(t, envConfigData["CUSTOM_JVM_ARGS"], "-Da=1")
+    require.Equal(t, "-Xmx2048m -Da=1", envConfigData["PEGA_DEPLOY_JVM_OPTS"])
+}
+
+func TestPegaUpgradeEnvironmentConfigLauncherJVMArgsIncludeAllCustomJVMArgs(t *testing.T) {
+
+	helmChartPath, err := filepath.Abs(PegaHelmChartPath)
+	require.NoError(t, err)
+
+	var options = &helm.Options{
+		SetValues: map[string]string{
+			"global.provider":               "k8s",
+			"global.actions.execute":        "upgrade",
+			"installer.upgrade.upgradeType": "out-of-place",
+			"installer.customJVMArgs":       "-Da=1 -Duser.timezone=America/New_York -Db=2",
+		},
+	}
+
+	yamlContent := RenderTemplate(t, options, helmChartPath, []string{"charts/installer/templates/pega-upgrade-environment-config.yaml"})
+	var envConfigMap k8score.ConfigMap
+	UnmarshalK8SYaml(t, yamlContent, &envConfigMap)
+	require.Equal(t, "-Xmx2048m -Da=1 -Duser.timezone=America/New_York -Db=2", envConfigMap.Data["PEGA_DEPLOY_JVM_OPTS"])
 }
 
 func TestPegaUpgradeEnvironmentConfigNoICDownload(t *testing.T) {
