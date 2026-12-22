@@ -16,6 +16,11 @@ Alternatively, the service can be provisioned as a standalone deployment.  For c
 | `provider`                              | Enter your Kubernetes provider. Accepted values are aws, gke or k8s.  |
 | `name`                                  | Deprecated, use `deployment.name`. Specify the name of your messaging service. Your deployment creates resources prefixed with this string.                                                                                                                                                                                                                                                                                                                                                          |
 | `podLabels`                        | Provide custom labels for Pods as metadata to be consumed by other tools and libraries.                                                                                                                                                                                                                                                                                                                                                          |
+| `podAnnotations`                        | Provide custom annotations for Pods as metadata to be consumed by other tools and libraries.                                                                                                                                                                                                                                                                                                                                                         |
+| `extraEnv`                              | Add environment variables to the messaging container using Kubernetes `EnvVar` objects. |
+| `extraVolumes`                          | Add volumes to the Pod using Kubernetes volume specifications. |
+| `extraVolumeMounts`                     | Add volume mounts to the messaging container using Kubernetes volume mount specifications. |
+| `serviceAccountName`                    | Specify a custom [service account](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/) for the messaging Pod. |
 | `deployment.name`                        | Specify the name of your messaging service. Your deployment creates resources prefixed with this string.                                                                                                                                                                                                                                                                                                                                                          |
 | `deployment.labels`                               | Provide custom labels for the deployment as metadata to be consumed by other tools and libraries.                                                                                                                                                                                                               |
 | `imagePullSecretNames`                            | Deprected, use `docker.imagePullSecretNames`. List pre-existing secrets to be used for pulling docker images.                                                                                                                                                                                                                                                                                                           |
@@ -64,6 +69,21 @@ docker:
 urlPath: /c11n-messaging
 pingPath: /k8s/ping
 replicas: 1
+
+extraEnv:
+  - name: EXAMPLE_SETTING
+    value: example
+extraVolumes:
+  - name: custom-config
+    configMap:
+      name: custom-config
+extraVolumeMounts:
+  - name: custom-config
+    mountPath: /etc/custom-config
+    readOnly: true
+podAnnotations:
+  example.com/annotation: value
+serviceAccountName: custom-messaging-account
 
 ```
 
