@@ -15,7 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
-const infinityRulesMcpName = "srs-infinity-rules-mcp"
+const infinityRulesMcpName = "infinity-rules-mcp"
 
 // Resource names of the Autopilot chart's built-in MCP, which the dedicated chart must not affect.
 const autopilotMcpName = "infinity-rules-mcp-service"
@@ -412,12 +412,38 @@ func Test_InfinityRulesMcpSecretsAndPullSecrets(t *testing.T) {
 	require.Equal(t, []corev1.KeyToPath{{Key: "ca.jks", Path: "ca.jks"}}, truststore.Secret.Items)
 }
 
+func Test_InfinityRulesMcpNameDoesNotDependOnRelease(t *testing.T) {
+	t.Parallel()
+
+	for _, release := range []string{"backingservices", "mcp"} {
+		parser, err := renderInfinityRulesMcp(t, release, validInfinityRulesMcpOptions(nil))
+		require.NoError(t, err)
+		var deployment appsv1.Deployment
+		parser.Find(SearchResourceOption{Name: "infinity-rules-mcp", Kind: "Deployment"}, &deployment)
+		require.Equal(t, release, deployment.Spec.Selector.MatchLabels["app.kubernetes.io/instance"])
+	}
+
+	custom := mustRenderInfinityRulesMcp(t, validInfinityRulesMcpOptions(map[string]string{
+		"infinity-rules-mcp.deployment.name":          "rules-mcp-external",
+		"infinity-rules-mcp.ingress.enabled":          "true",
+		"infinity-rules-mcp.docker.registry.url":      "registry.example.com",
+		"infinity-rules-mcp.docker.registry.username": "user",
+		"infinity-rules-mcp.docker.registry.password": "pass",
+	}))
+	for _, kind := range []string{"Deployment", "Service", "PodDisruptionBudget", "Ingress"} {
+		require.True(t, custom.Contains(SearchResourceOption{Name: "rules-mcp-external", Kind: kind}), "expected %s", kind)
+	}
+	require.True(t, custom.Contains(SearchResourceOption{Name: "rules-mcp-external-registry-secret", Kind: "Secret"}))
+	var ingress networkingv1.Ingress
+	custom.Find(SearchResourceOption{Name: "rules-mcp-external", Kind: "Ingress"}, &ingress)
+	require.Equal(t, "rules-mcp-external", ingress.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name)
+}
+
 func Test_InfinityRulesMcpValidation(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name      string
-		release   string
 		overrides map[string]string
 		remove    []string
 		want      string
@@ -446,7 +472,7 @@ func Test_InfinityRulesMcpValidation(t *testing.T) {
 		{name: "V9 entry without name", overrides: map[string]string{"infinity-rules-mcp.extraEnv[0].value": "x"}, want: "extraEnv entries must have a name"},
 		{name: "V10 network policy without peers", overrides: map[string]string{"infinity-rules-mcp.networkPolicy.enabled": "true"}, want: "networkPolicy.ingressFrom and networkPolicy.egressTo must not be empty"},
 		{name: "V11 autoscaling min above max", overrides: map[string]string{"infinity-rules-mcp.autoscaling.enabled": "true", "infinity-rules-mcp.autoscaling.minReplicas": "5", "infinity-rules-mcp.autoscaling.maxReplicas": "3"}, want: "autoscaling requires 1 <= minReplicas <= maxReplicas"},
-		{name: "V12 Autopilot MCP name", release: "infinity-rules-mcp", overrides: map[string]string{"infinity-rules-mcp.deployment.name": "service"}, want: "infinity-rules-mcp-service is used by the Autopilot chart"},
+		{name: "V12 Autopilot MCP name", overrides: map[string]string{"infinity-rules-mcp.deployment.name": "infinity-rules-mcp-service"}, want: "infinity-rules-mcp-service is used by the Autopilot chart"},
 		{name: "V13 selector label override", overrides: map[string]string{"infinity-rules-mcp.podLabels.app\\.kubernetes\\.io/instance": "other"}, want: "podLabels must not set app.kubernetes.io/instance"},
 	}
 
@@ -458,11 +484,7 @@ func Test_InfinityRulesMcpValidation(t *testing.T) {
 			for _, key := range tc.remove {
 				delete(values, key)
 			}
-			release := tc.release
-			if release == "" {
-				release = srsHelmRelease
-			}
-			_, err := renderInfinityRulesMcp(t, release, values)
+			_, err := renderInfinityRulesMcp(t, srsHelmRelease, values)
 			require.Error(t, err)
 			require.ErrorContains(t, err, "infinity-rules-mcp: ")
 			require.ErrorContains(t, err, tc.want)

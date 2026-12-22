@@ -1,5 +1,5 @@
 {{- define "infinityRulesMcp.name" -}}
-{{- printf "%s-%s" .Release.Name (default "infinity-rules-mcp" .Values.deployment.name) | trunc 50 | trimSuffix "-" -}}
+{{- default "infinity-rules-mcp" .Values.deployment.name -}}
 {{- end -}}
 
 {{- define "infinityRulesMcp.selectorLabels" -}}

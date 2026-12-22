@@ -25,7 +25,7 @@ This chart is independent of the Infinity Rules MCP service that the [Autopilot 
 
 ## Resources
 
-All resources are named `<release>-<deployment.name>`, for example `backingservices-infinity-rules-mcp`.
+All resources are named after `deployment.name`, which defaults to `infinity-rules-mcp`. Inside the cluster, the service is reachable at `http://infinity-rules-mcp.<namespace>.svc.cluster.local/mcp`. The Autopilot chart's built-in MCP uses a different name, `infinity-rules-mcp-service`.
 
 | Resource | When |
 |---|---|
@@ -44,7 +44,7 @@ Place these settings under the `infinity-rules-mcp` key in your `backingservices
 | Configuration | Usage |
 |---|---|
 | `enabled` | Set to `true` to deploy the service. Default: `false` |
-| `deployment.name` | Suffix of the resource names. Default: `infinity-rules-mcp` |
+| `deployment.name` | Name of the Deployment, Service and other resources. It must not be `infinity-rules-mcp-service`. To run two copies in one namespace, give each a different name. Default: `infinity-rules-mcp` |
 | `docker.image` | Required. Infinity Rules MCP image with a release-pinned tag or digest. `latest` is rejected. |
 | `docker.imagePullPolicy` | Image pull policy. Default: `IfNotPresent` |
 | `docker.registry.url`, `docker.registry.username`, `docker.registry.password` | Optional registry credentials. When all three are set, the chart creates an image pull Secret. |
