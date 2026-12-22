@@ -1,0 +1,182 @@
+---
+# Enable the dedicated Infinity Rules MCP deployment for external AI and MCP clients.
+# It is independent of the Autopilot chart's built-in MCP (autopilot.infinityRulesMcp),
+# and both can run in the same namespace.
+enabled: false
+
+deployment:
+  # Resources are named <release>-<name>, truncated to 50 characters.
+  name: infinity-rules-mcp
+
+# -------------------------------------------------------------------
+# Docker image
+# -------------------------------------------------------------------
+docker:
+  # Required. The infinity-rules-skills-mcp image with infinity-rules-mcp 0.7.17 or later.
+  # Use a release-pinned tag or an @sha256 digest; latest is rejected.
+  image: ""
+  imagePullPolicy: IfNotPresent
+  # Optional inline registry credentials. When all three are set, the chart creates a
+  # dockerconfigjson Secret and adds it to imagePullSecrets.
+  registry:
+    url: ""
+    username: ""
+    password: ""
+  # Existing image pull Secrets in the target namespace.
+  imagePullSecretNames: []
+
+# Number of pods. Ignored when autoscaling.enabled is true.
+replicas: 2
+
+# -------------------------------------------------------------------
+# Bearer authentication (always on, passthrough token mode)
+# -------------------------------------------------------------------
+# Every request must send Authorization: Bearer <Pega access token> and X-Pega-Host.
+auth:
+  # Required. External HTTPS URL of this server, host root only, for example
+  # https://mcp.example.com. Clients connect to <publicUrl>/mcp.
+  publicUrl: ""
+  # Pega OAuth client IDs whose access tokens are accepted, for example the client
+  # registration your AI clients sign in with. Quote each ID. MCP's built-in public
+  # client is also accepted.
+  audiences: []
+
+# Required. Pega host names callers may target with X-Pega-Host: exact names or
+# "*.domain" wildcards, with no scheme, port or path.
+allowedHosts: []
+
+# Optional default skills version for requests without X-Pega-Infinity-Version, for example "26-1".
+infinityVersion: ""
+
+# -------------------------------------------------------------------
+# Service and Ingress
+# -------------------------------------------------------------------
+# The Service is always ClusterIP. Expose it only through a TLS-terminating Ingress or gateway.
+service:
+  port: 80
+  # Container port. The image starts the server on 8090.
+  targetPort: 8090
+
+# Routes /mcp and /.well-known/oauth-protected-resource for the auth.publicUrl host.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tls:
+    # TLS Secret for the auth.publicUrl host. Leave empty if TLS terminates upstream.
+    secretName: ""
+
+# -------------------------------------------------------------------
+# Outbound TLS and proxy
+# -------------------------------------------------------------------
+# Trust store (PKCS12 or JKS) for Pega hosts signed by a private CA. It replaces the JVM
+# default, so include the public CAs as well if MCP must also reach publicly signed hosts.
+trustStore:
+  secretName: ""
+  key: truststore.p12
+  # Optional key in the same Secret that holds the trust store password.
+  passwordKey: ""
+
+proxy:
+  host: ""
+  port: 0
+  # Hosts that bypass the proxy, rendered pipe-separated into NO_PROXY.
+  noProxy: []
+  # Existing Secret with proxy credentials (optional).
+  credentialsSecret:
+    name: ""
+    usernameKey: username
+    passwordKey: password
+
+# -------------------------------------------------------------------
+# Availability and scaling
+# -------------------------------------------------------------------
+# Requires the Kubernetes Metrics Server.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# Rendered only when the minimum replica count is at least 2.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# -------------------------------------------------------------------
+# Service account and network policy
+# -------------------------------------------------------------------
+# The Kubernetes API token is never mounted.
+serviceAccount:
+  create: false
+  # Defaults to the resource name when create is true. When create is false, set it to use
+  # an existing ServiceAccount.
+  name: ""
+  annotations: {}
+
+# Requires a CNI that enforces NetworkPolicy. When enabled, all other traffic is denied.
+networkPolicy:
+  enabled: false
+  # NetworkPolicyPeer entries allowed to reach MCP, for example the ingress controller namespace.
+  ingressFrom: []
+  # NetworkPolicyPeer entries MCP may call: Pega or your egress proxy.
+  egressTo: []
+  egressPorts:
+    - port: 443
+      protocol: TCP
+  # Allow DNS (UDP and TCP port 53) to any destination.
+  allowDNS: true
+
+# -------------------------------------------------------------------
+# Pod
+# -------------------------------------------------------------------
+resources:
+  requests:
+    cpu: 500m
+    memory: 768Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+# The image runs as UID/GID 1001. On OpenShift, set runAsUser, runAsGroup and fsGroup to null
+# to use the namespace's assigned range.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+
+# /tmp and /opt/mcp/logs are writable emptyDir volumes.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 30
+  timeoutSeconds: 2
+readinessProbe:
+  periodSeconds: 10
+  failureThreshold: 3
+  timeoutSeconds: 2
+livenessProbe:
+  periodSeconds: 20
+  failureThreshold: 3
+  timeoutSeconds: 2
+
+terminationGracePeriodSeconds: 90
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Additional environment variables (name with value or valueFrom). Variables the chart
+# manages, and settings that weaken authentication or TLS, are rejected.
+extraEnv: []

@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "global": {"type": "object"},
+    "enabled": {"type": "boolean"},
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "maxLength": 50, "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"}
+      }
+    },
+    "docker": {
+      "type": "object",
+      "properties": {
+        "image": {"type": "string", "pattern": "^\\S*$"},
+        "imagePullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
+        "registry": {
+          "type": "object",
+          "properties": {
+            "url": {"type": "string"},
+            "username": {"type": "string"},
+            "password": {"type": "string"}
+          }
+        },
+        "imagePullSecretNames": {"type": "array", "items": {"$ref": "#/definitions/secretName"}}
+      }
+    },
+    "replicas": {"type": "integer", "minimum": 0},
+    "auth": {
+      "type": "object",
+      "properties": {
+        "publicUrl": {"type": "string"},
+        "audiences": {"type": "array"}
+      }
+    },
+    "allowedHosts": {"type": "array"},
+    "infinityVersion": {"type": "string"},
+    "service": {
+      "type": "object",
+      "properties": {
+        "port": {"$ref": "#/definitions/port"},
+        "targetPort": {"$ref": "#/definitions/port"}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string"},
+        "annotations": {"$ref": "#/definitions/stringMap"},
+        "tls": {
+          "type": "object",
+          "properties": {
+            "secretName": {"$ref": "#/definitions/optionalSecretName"}
+          }
+        }
+      }
+    },
+    "trustStore": {
+      "type": "object",
+      "properties": {
+        "secretName": {"$ref": "#/definitions/optionalSecretName"},
+        "key": {"$ref": "#/definitions/optionalSecretKey"},
+        "passwordKey": {"$ref": "#/definitions/optionalSecretKey"}
+      }
+    },
+    "proxy": {
+      "type": "object",
+      "properties": {
+        "host": {"type": "string", "pattern": "^[^\\s/:@]*$"},
+        "port": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "noProxy": {"type": "array", "items": {"type": "string", "pattern": "^[^\\s|]+$"}},
+        "credentialsSecret": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/optionalSecretName"},
+            "usernameKey": {"$ref": "#/definitions/optionalSecretKey"},
+            "passwordKey": {"$ref": "#/definitions/optionalSecretKey"}
+          }
+        }
+      }
+    },
+    "autoscaling": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "minReplicas": {"type": "integer", "minimum": 1},
+        "maxReplicas": {"type": "integer", "minimum": 1},
+        "targetCPUUtilizationPercentage": {"type": "integer", "minimum": 1, "maximum": 100}
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "minAvailable": {"type": ["integer", "string"]}
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {"type": "boolean"},
+        "name": {"$ref": "#/definitions/optionalSecretName"},
+        "annotations": {"$ref": "#/definitions/stringMap"}
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ingressFrom": {"type": "array", "items": {"type": "object"}},
+        "egressTo": {"type": "array", "items": {"type": "object"}},
+        "egressPorts": {"type": "array", "items": {"type": "object"}},
+        "allowDNS": {"type": "boolean"}
+      }
+    },
+    "resources": {"type": "object"},
+    "podSecurityContext": {"type": "object"},
+    "securityContext": {"type": "object"},
+    "startupProbe": {"$ref": "#/definitions/probe"},
+    "readinessProbe": {"$ref": "#/definitions/probe"},
+    "livenessProbe": {"$ref": "#/definitions/probe"},
+    "terminationGracePeriodSeconds": {"type": "integer", "minimum": 0},
+    "podAnnotations": {"$ref": "#/definitions/stringMap"},
+    "podLabels": {"$ref": "#/definitions/stringMap"},
+    "nodeSelector": {"$ref": "#/definitions/stringMap"},
+    "tolerations": {"type": "array", "items": {"type": "object"}},
+    "affinity": {"type": "object"},
+    "extraEnv": {"type": "array", "items": {"type": "object"}}
+  },
+  "definitions": {
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "secretName": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"},
+    "optionalSecretName": {"type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"},
+    "optionalSecretKey": {"type": "string", "pattern": "^[-._a-zA-Z0-9]*$"},
+    "stringMap": {"type": "object", "additionalProperties": {"type": "string"}},
+    "probe": {
+      "type": "object",
+      "properties": {
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1},
+        "timeoutSeconds": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

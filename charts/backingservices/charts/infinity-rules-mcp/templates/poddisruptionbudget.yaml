@@ -1,0 +1,13 @@
+{{- if and .Values.enabled .Values.podDisruptionBudget.enabled (ge (include "infinityRulesMcp.minReplicas" . | int) 2) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "infinityRulesMcp.name" . }}
+  labels:
+    {{- include "infinityRulesMcp.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "infinityRulesMcp.selectorLabels" . | nindent 6 }}
+{{- end }}
