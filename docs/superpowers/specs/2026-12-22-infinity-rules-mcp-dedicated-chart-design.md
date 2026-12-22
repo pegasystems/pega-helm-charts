@@ -212,7 +212,7 @@ Environment, in this order:
 | `MCP_TRUSTSTORE_PASSWORD` | `secretKeyRef` `trustStore.secretName`/`passwordKey`; when `passwordKey` is set |
 | `JDK_JAVA_OPTIONS` | `-Djavax.net.ssl.trustStore=/opt/mcp/truststore/<key>` and, with a password, `-Djavax.net.ssl.trustStorePassword=$(MCP_TRUSTSTORE_PASSWORD)`; when `trustStore.secretName` is set |
 | `POD_NAMESPACE`, `POD_NAME` | Downward API |
-| `extraEnv` | appended as given |
+| `extraEnv` | appended; `value` is rendered as a string, `valueFrom` is passed through |
 
 `PEGA_WRITE_ENABLED`, `PEGA_ALLOW_INSECURE_HTTP` and `PEGA_HTTP_TRUST_ALL_TLS` are never rendered.
 
