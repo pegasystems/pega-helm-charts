@@ -50,11 +50,11 @@ keeps working exactly as today. Both can run in the same release and namespace.
 
 ```text
               ┌──────── backingservices release ─────────────────────────────────────────┐
-AI/MCP client │ Ingress <rel>-infinity-rules-mcp  (optional)                             │
+AI/MCP client │ Ingress infinity-rules-mcp  (optional)                                   │
  ─HTTPS──────►│   host = auth.publicUrl host; /mcp (Exact), /.well-known/oauth-protected-│
  Bearer: Pega │   resource (Prefix); /actuator never routed                              │
  token        │        ▼                                                                 │
- X-Pega-Host  │ Service <rel>-infinity-rules-mcp (ClusterIP :80) ─► pods :8090 ─HTTPS─► Pega
+ X-Pega-Host  │ Service infinity-rules-mcp (ClusterIP :80) ─► pods :8090 ─HTTPS─► Pega
               │ Deployment, PDB, HPA*, NetworkPolicy*, ServiceAccount*  (*opt-in)         │
               │                                                                          │
               │ autopilot subchart (NOT TOUCHED): infinity-rules-mcp-service, trusted    │
@@ -76,7 +76,7 @@ Request flow for an external client:
 | Aspect | Autopilot built-in MCP | Dedicated chart |
 |---|---|---|
 | Values | `autopilot.infinityRulesMcp.*`, `autopilot.docker.infinityRulesMcp.*` | `infinity-rules-mcp.*` |
-| Resource names | `infinity-rules-mcp-service` | `<release>-<deployment.name>` (default `<release>-infinity-rules-mcp`) |
+| Resource names | `infinity-rules-mcp-service` | `deployment.name` (default `infinity-rules-mcp`), without a release prefix |
 | Pod selector | `app: infinity-rules-mcp-service` | `app.kubernetes.io/name: infinity-rules-mcp`, `app.kubernetes.io/instance: <release>` |
 | Registry Secret | `autopilot-registry-secret` | `<name>-registry-secret` (only when inline credentials are given) |
 | Ports | Service 80, container 8090 | Service 80, container 8090 (named `http`) |
@@ -85,8 +85,8 @@ Request flow for an external client:
 - Equal port numbers do not conflict: each Service has its own ClusterIP and each pod its own IP. No `hostPort`,
   `hostNetwork` or fixed `NodePort` is used. The image fixes `--server.port=8090`, so changing the container port
   would break probes; both ports remain configurable.
-- The parent chart gets no cross-chart validation template. A render-time check (V12) rejects the one edge case where
-  the resolved name equals `infinity-rules-mcp-service`.
+- The parent chart gets no cross-chart validation template. A render-time check (V12) rejects `deployment.name:
+  infinity-rules-mcp-service`, the only setting that would collide with the Autopilot MCP.
 - Autopilot's OAuth client ID is **not** added to accepted audiences, because Autopilot does not call this deployment.
 
 ## 5. Files
@@ -111,7 +111,7 @@ Request flow for an external client:
 infinity-rules-mcp:
   enabled: false
   deployment:
-    name: infinity-rules-mcp            # resources are named <release>-<name>, truncated to 50 characters
+    name: infinity-rules-mcp            # resource name; must not be infinity-rules-mcp-service
 
   docker:
     image: ""                           # required; pinned tag or @sha256 digest
@@ -286,12 +286,12 @@ relaxed-binding spellings such as `PEGA_HTTP_TRUSTALLTLS` or `pega.http.trust-al
 
 ### 9.1 Go render tests
 
-New file `terratest/src/test/backingservices/infinity-rules-mcp_test.go` (release name `srs`, so resources are named
-`srs-infinity-rules-mcp`):
+New file `terratest/src/test/backingservices/infinity-rules-mcp_test.go` (resources are named `infinity-rules-mcp`):
 
 | Area | Cases |
 |---|---|
 | Disabled | Default values render no resource of the chart |
+| Naming | The name is the same for different release names; a custom `deployment.name` renames every resource, the registry Secret and the Ingress backend; the selector still carries the release name |
 | Minimal install | Deployment, Service and PDB render; Ingress, HPA, NetworkPolicy, ServiceAccount and registry Secret do not; names, labels, selector, replicas, rolling update, security contexts, token automount, volumes |
 | Environment | Exact chart-managed variables and values in order; forbidden variables absent |
 | Probes and port | HTTP probes on port `http`; Service `targetPort: http`; `ClusterIP` |
@@ -344,7 +344,7 @@ limiting); OpenShift note on `runAsUser`; troubleshooting.
 |---|---|
 | Callers | External clients only; Autopilot keeps its built-in MCP |
 | Token mode | Passthrough only |
-| Naming | Release-prefixed (`vector-store` pattern) |
+| Naming | Fixed `deployment.name`, default `infinity-rules-mcp`, as in SRS, Constellation and Autopilot. Revised from release-prefixed names: a distinct fixed name with separate selector labels already avoids the Autopilot MCP, and gives a predictable in-cluster URL. |
 | Ports | 80 and 8090, both configurable; container port named `http` |
 | Minimum MCP version | 0.7.17; exact published tag to confirm with the MCP team before release |
 | CODEOWNERS | `@pegasystems/genai-engineering` |
