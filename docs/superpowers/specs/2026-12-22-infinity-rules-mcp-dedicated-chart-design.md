@@ -286,20 +286,16 @@ relaxed-binding spellings such as `PEGA_HTTP_TRUSTALLTLS` or `pega.http.trust-al
 
 ### 9.1 Go render tests
 
-New file `terratest/src/test/backingservices/infinity-rules-mcp_test.go` (resources are named `infinity-rules-mcp`):
+New file `terratest/src/test/backingservices/infinity-rules-mcp_test.go`, kept to five tests in the style of
+`vector-store_test.go`:
 
-| Area | Cases |
+| Test | Checks |
 |---|---|
 | Disabled | Default values render no resource of the chart |
-| Naming | The name is the same for different release names; a custom `deployment.name` renames every resource, the registry Secret and the Ingress backend; the selector still carries the release name |
-| Minimal install | Deployment, Service and PDB render; Ingress, HPA, NetworkPolicy, ServiceAccount and registry Secret do not; names, labels, selector, replicas, rolling update, security contexts, token automount, volumes |
-| Environment | Exact chart-managed variables and values in order; forbidden variables absent |
-| Probes and port | HTTP probes on port `http`; Service `targetPort: http`; `ClusterIP` |
-| Ingress | Host from `publicUrl`; two paths and path types; TLS only with a Secret; class and annotations |
-| Optional features | HPA (Deployment has no `replicas`); PDB skipped below 2 replicas; ServiceAccount created or referenced; NetworkPolicy rules |
-| Secrets | Registry Secret and pull Secret order; proxy and trust-store `secretKeyRef`s; `JDK_JAVA_OPTIONS` after its password variable |
-| Validation | One failing case per rule V1–V13, asserting the message with `helm.RenderTemplateE` |
-| Isolation | With the Autopilot MCP enabled, its Deployment, Service and PDB render byte-for-byte the same with the new chart enabled and disabled; names and selectors do not overlap |
+| Bearer-only deployment | Deployment, Service and PDB render; optional resources do not; bearer and passthrough environment; trusted-header, insecure-HTTP and trust-all variables absent; HTTP probes; no API token; read-only root file system |
+| Optional resources | Ingress (host and two paths), HPA (Deployment has no `replicas`), NetworkPolicy, ServiceAccount, registry Secret, trust-store `JDK_JAVA_OPTIONS` |
+| Invalid values | Missing image, `latest` tag, `http://` public URL, host with a scheme, the Autopilot MCP name, a blocked `extraEnv` name in Spring relaxed-binding form |
+| Isolation | With the Autopilot MCP enabled, its Deployment, Service and PDB render byte-for-byte the same with the new chart enabled and disabled; neither chart's pod labels match the other's selector |
 
 The existing CI checks also run: `helm lint --with-subcharts --strict` (Helm 3 and 4), `yamllint` and `remark`.
 
