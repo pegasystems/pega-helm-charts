@@ -92,6 +92,9 @@ Place these settings under the `infinity-rules-mcp` key in your `backingservices
 ```yaml
 srs:
   enabled: false
+  # Required even with SRS disabled: the backingservices chart always renders an SRS NetworkPolicy named after
+  # this value, and the default placeholder is not a valid Kubernetes name.
+  deploymentName: srs
   srsStorage:
     provisionInternalESCluster: false
 
@@ -176,8 +179,9 @@ When the client asks for an OAuth client ID, enter the Pega client registration 
 | Symptom | Cause |
 |---|---|
 | Helm fails with `infinity-rules-mcp: ...` | A required value is missing or invalid. The message names the setting. |
-| `401` after signing in | The token was issued to a client that is not in `auth.audiences`, or by a different Pega host than `X-Pega-Host`. |
-| `403` | The `X-Pega-Host` host is not in `allowedHosts`. |
-| `400` | The request has no `X-Pega-Host` header, or its value is not a bare HTTPS origin. |
+| Install fails with an invalid name `YOUR_SRS_DEPLOYMENT_NAME-networkpolicy` | Set `srs.deploymentName`, as in the example values file. |
+| `401` after signing in | The token was issued to a client that is not in `auth.audiences`, or by a different Pega host than `X-Pega-Host`. The service checks the token before `X-Pega-Host`, so every request without a valid token returns `401`. |
+| `400 missing_pega_host` | The request has a valid token but no `X-Pega-Host` header. |
+| `403 pega_host_rejected` | The request has a valid token, but `X-Pega-Host` is not a bare HTTPS origin, for example it uses `http://` or includes a path such as `/prweb`, or its host is not in `allowedHosts`. |
 | TLS or certificate errors in the logs | Pega uses a private certificate authority. Configure `trustStore`. |
 | Pods never become ready | Check `kubectl logs`. The image must contain infinity-rules-mcp 0.7.17 or later for the health endpoints. |
